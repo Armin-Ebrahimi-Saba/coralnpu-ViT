@@ -77,7 +77,19 @@ class Parameters(var m: Seq[MemoryRegion] = Seq(), val hartId: Int = 0) {
 
   // Enable RVV. This conforms to the RVV1.0 specification.
   var enableRvv = false
-  val rvvVlen = 128
+  // Vector register length. Must stay in lockstep with the `VLEN_<n>` define
+  // passed to the SystemVerilog side (see //fpga:BUILD, //fpga_rvlab:*.core and
+  // tests/cocotb/build_defs.bzl) -- the two halves of the design have no way to
+  // check each other, and a mismatch shows up as silently truncated LSU and
+  // retire data rather than an elaboration error.
+  //
+  // 64 rather than the upstream 128 because the RVV configuration does not fit
+  // on the Nexys Video's XC7A200T at 128: 165,608 LUTs against 134,600 after
+  // AreaOptimized_high, with only ~29k available from every other lever
+  // combined. This is a single global constant, so it applies to the Nexus
+  // (xcvu13p) target too, which has no such pressure -- if that matters, this
+  // needs threading through Parameters per target rather than flipping here.
+  val rvvVlen = 64
   def rvvVlenb: Int = { rvvVlen / 8 }
 
   def useRetirementBuffer: Boolean = { enableVerification }

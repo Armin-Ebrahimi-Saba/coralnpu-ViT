@@ -72,7 +72,7 @@ VERILATOR_OPTIONS_COMMON = [
     "-DUSE_DPI_MEMORY",
     "-DTB_SUPPORT",
     # RVV
-    "-DVLEN_128",
+    "-DVLEN_64",
     "-Wno-BLKANDNBLK",
     "-Wno-CASEX",
     # allows verilator to ignore timing code in rtl

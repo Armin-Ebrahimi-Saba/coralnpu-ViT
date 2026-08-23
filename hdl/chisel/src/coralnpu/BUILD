@@ -654,7 +654,7 @@ template_rule(
         "-DUSE_GENERIC",
         # RVV
         "-DTB_SUPPORT",
-        "-DVLEN_128",
+        "-DVLEN_64",
         "-DZVE32F_ON",
         "-Wno-WIDTH",
         "-Wno-CASEINCOMPLETE",

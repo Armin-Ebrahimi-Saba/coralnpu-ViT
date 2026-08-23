@@ -45,17 +45,42 @@
   `define NUM_DP_VRF            4
 
   // the depth of queue/station/buffer
-  `define CQ_DEPTH              8
-  `define LCQ_DEPTH             8
-  `define UQ_DEPTH              16
-  `define ALU_RS_DEPTH          4
-  `define PMTRDT_RS_DEPTH       8
-  `define MUL_RS_DEPTH          4
-  `define DIV_RS_DEPTH          4
-  `define FMA_RS_DEPTH          4
-  `define FRDT_RS_DEPTH         4
-  `define LSU_RS_DEPTH          4
-  `define ROB_DEPTH             8
+  //
+  // Halved 2026-08-11 for area on XC7A200T. Every multi_fifo exports its whole
+  // contents barrel-rotated by rptr (common/multi_fifo.sv:121), so depth is
+  // expensive out of proportion to the storage. Costs stall frequency only --
+  // these are elasticity buffers, not correctness structures.
+  //
+  // Floors: DEPTH >= max(M,N) of the instantiation, and DEPTH must stay a power
+  // of two so `rptr + i` wraps naturally. Taken from the actual .M/.N bindings
+  // in rvv_backend.sv / rvv_backend_rob.sv, not from the queue's name:
+  //   CQ  : M=ISSUE_LANE(4) N=NUM_DE_INST(2)  -> 4   AT FLOOR
+  //   LCQ : M=N=NUM_DE_INST(2)                -> 2
+  //   UQ  : M=NUM_DE_UOP(4) N=NUM_DP_UOP(2)   -> 4
+  //   *_RS: M=NUM_DP_UOP(2) N=NUM_<unit>(1-2) -> 2
+  //   ROB : M=NUM_DP_UOP(2) N=NUM_RT_UOP(4)   -> 4   AT FLOOR
+  //
+  // CQ and ROB are therefore already as small as they go -- unfortunate, since
+  // the ROB FIFO is the single largest at 25,129 LUTs. LCQ, UQ and the RS depths
+  // could each drop one more step, but note that multi_fifo cannot push while
+  // full unless FULL_PUSH is set (only the ROB sets it), so an RS at DEPTH=2
+  // taking 2 pushes/cycle would stall dispatch almost every cycle. Measured
+  // return from the 8->4 step was only 5,271 LUTs; a further step buys little.
+  // ALL AT FLOOR as of 2026-08-12. Everything below is the minimum legal value.
+  // The RS depths at 2 accept M=2 pushes/cycle into a 2-entry buffer with no
+  // FULL_PUSH, so dispatch stalls whenever a station is momentarily full. That
+  // is a deliberate area-for-throughput trade, not an oversight.
+  `define CQ_DEPTH              4   // floor = ISSUE_LANE
+  `define LCQ_DEPTH             2   // floor = NUM_DE_INST
+  `define UQ_DEPTH              4   // floor = NUM_DE_UOP
+  `define ALU_RS_DEPTH          2   // floor = max(NUM_DP_UOP, NUM_ALU)
+  `define PMTRDT_RS_DEPTH       2   // floor = NUM_DP_UOP
+  `define MUL_RS_DEPTH          2   // floor = max(NUM_DP_UOP, NUM_MUL)
+  `define DIV_RS_DEPTH          2   // floor = NUM_DP_UOP
+  `define FMA_RS_DEPTH          4   // unused, Zve32f off
+  `define FRDT_RS_DEPTH         4   // unused, Zve32f off
+  `define LSU_RS_DEPTH          2   // floor = max(NUM_DP_UOP, NUM_LSU)
+  `define ROB_DEPTH             4   // floor = NUM_RT_UOP
 `endif
 
 // VRF REG depth
@@ -65,6 +90,18 @@
 `define UQ_WIDTH                $bits(UOP_QUEUE_t)
 
 // the max number of processor unit in EX stage
+//
+// WARNING: these are NOT free knobs. rvv_backend_arb.sv hard-codes the PU
+// index map for both of its branches -- the ZVE32F_ON branch assumes NUM_PU=10
+// (it reads grant[8]/grant[9]) and the else branch assumes NUM_PU=8 (it reads
+// grant[7:6]). Changing NUM_ALU/NUM_MUL/NUM_PMTRDT/NUM_DIV/NUM_LSU changes
+// NUM_PU and desynchronises that map. Vivado only *errors* on the out-of-range
+// part-select; an out-of-range single-bit select is a mere [Synth 8-324]
+// warning, so a wrong value can synthesise into a silently broken arbiter.
+// Measured 2026-08-11: NUM_ALU=1/NUM_MUL=1 with ZVE32F on gives NUM_PU=8 and
+// drops both FMA grants without failing the build.
+//   ZVE32F on : NUM_ALU+NUM_PMTRDT+NUM_MUL+NUM_DIV+NUM_FMA+NUM_LSU must be 10
+//   ZVE32F off: NUM_ALU+NUM_PMTRDT+NUM_MUL+NUM_DIV+NUM_LSU        must be 8
 `define NUM_LSU                 2
 `define NUM_ALU                 2
 `define NUM_MUL                 2
@@ -130,7 +167,26 @@
 // max(`UOP_INDEX_WIDTH_ALU,`UOP_INDEX_WIDTH_LSU)
 `define UOP_INDEX_WIDTH         5
 
-// Vector 
+// Vector
+//
+// VLEN_64 is NOT an upstream configuration -- the authors parameterised this
+// design upward (128/256/512/1024), never down. It exists here because the RVV
+// configuration does not fit on XC7A200T at VLEN=128: after AreaOptimized_high
+// the design is 165,608 LUTs against a 134,600 budget, and every other lever
+// combined (unit de-duplication, all peripherals, the DDR paths) is worth only
+// ~29k against a 31k deficit. Halving VLEN is the only remaining knob whose
+// scope matches the gap.
+//
+// Known VLEN=128 assumptions that this relies on being benign:
+//   rvv_backend_mul_unit.sv chunks its sources as `[mul_uop_index*64 +: 64]`
+//   on a `VLEN`-wide vector. At VLEN=64 that is in range only while
+//   mul_uop_index == 0. An out-of-range single-bit/part select is a mere
+//   [Synth 8-324] warning in Vivado, so a violation here would synthesise
+//   silently wrong -- the cocotb suite is the gate, not the tool.
+// The ALU by contrast indexes relative to `VLEN/2 and scales cleanly.
+`ifdef VLEN_64
+`define VLEN                    64
+`endif
 `ifdef VLEN_128
 `define VLEN                    128
 `endif

@@ -2,8 +2,11 @@
 `define RVV_CONFIG_SVH
 
 // config for multi-dispatch
-`define DISPATCH3
-//`define DISPATCH2
+// DISPATCH2 rather than DISPATCH3: 4 VRF read ports instead of 6, 2 uops
+// dispatched per cycle instead of 3, and half-depth ALU/MUL/FMA reservation
+// stations. Costs throughput; needed to fit an XC7A200T.
+`define DISPATCH2
+//`define DISPATCH3
 
 // FP ISA 
 //`define ZVE32F_ON
