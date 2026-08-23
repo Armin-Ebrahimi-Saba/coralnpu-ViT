@@ -22,7 +22,11 @@ import coralnpu.float.{CsrFloatIO}
 class CsrRvvIO(p: Parameters) extends Bundle {
   // To Csr from RvvCore
   val vstart = Input(UInt(log2Ceil(p.rvvVlen).W))
-  val vl = Input(UInt(log2Ceil(p.rvvVlen).W))
+  // vl ranges 0..VLEN inclusive (VLMAX_MAX = VLEN), so it needs
+  // log2Ceil(VLEN+1) bits, matching RvvConfigState.vl. At log2Ceil(VLEN) the
+  // top value wraps to 0, so reading the vl CSR with a full-width vector
+  // (vl == VLEN, i.e. e8/m8) returned 0. Present at VLEN=128 too.
+  val vl = Input(UInt(log2Ceil(p.rvvVlen + 1).W))
   val vtype = Input(UInt(32.W))
   val vxrm = Input(UInt(2.W))
   val vxsat = Input(Bool())

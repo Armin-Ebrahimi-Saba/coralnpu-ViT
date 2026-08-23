@@ -550,8 +550,16 @@ class LsuSlot(p: Parameters, bytesPerSlot: Int) extends Bundle {
     result.baseAddr := MuxCase(baseAddr, Seq(
       !lmulUpdate -> baseAddr,
       // For Unit and strided updates
+      // The advance per vector register is VLENB, not the literal 16 this
+      // used to be -- 16 is VLENB only at VLEN=128. The strided branch just
+      // below already scaled by bytesPerSlot, which is what made the
+      // inconsistency visible: at VLEN=64 a unit-stride LMUL>=2 access wrote
+      // each uop's VLENB bytes 16 bytes apart, leaving VLENB-sized holes
+      // between them. That reads as "only the first register was written",
+      // because the later uops land past the end of what the test inspects.
       op.isOneOf(LsuOp.VLOAD_UNIT, LsuOp.VSTORE_UNIT) ->
-          (baseAddr + (vectorLoop.segment.max * 16.U) + 16.U),
+          (baseAddr + (vectorLoop.segment.max * bytesPerSlot.U) +
+              bytesPerSlot.U),
       op.isOneOf(LsuOp.VLOAD_STRIDED, LsuOp.VSTORE_STRIDED) ->
           MuxUpTo1H(baseAddr + (elemStride * bytesPerSlot.U), Seq(
             (elemWidth === "b000".U) ->
@@ -873,11 +881,14 @@ class LsuV2(p: Parameters) extends Lsu(p) {
   opQueue.io.enqData := alignedOps.map(_.bits)
   assert(opQueue.io.enqValid <= opQueue.io.nSpace)
 
-  val nextSlot = LsuSlot.fromLsuUOp(opQueue.io.dataOut(0), p, 16)
+  // bytesPerSlot is VLENB (see the comment on LsuSlot). It was the literal 16,
+  // which is only VLENB at VLEN=128; at VLEN=64 the indexed-load partitioning
+  // in ComputeSlot then reads bits [127:64] of a 64-bit index vector.
+  val nextSlot = LsuSlot.fromLsuUOp(opQueue.io.dataOut(0), p, p.rvvVlenb)
 
   // Tracks if a read has been fired last cycle.
   val readFired = RegInit(MakeInvalid(new LsuRead(32 - nextSlot.elemBits)))
-  val slot = RegInit(LsuSlot.inactive(p, 16))
+  val slot = RegInit(LsuSlot.inactive(p, p.rvvVlenb))
 
   val readData = MuxLookup(readFired.bits.bus, 0.U)(Seq(
       LsuBus.IBUS -> io.ibus.rdata,
@@ -990,7 +1001,8 @@ class LsuV2(p: Parameters) extends Lsu(p) {
   }
 
   // Transaction update
-  val storeUpdate = Mux(slotFired, wactive, VecInit.fill(16)(false.B))
+  // Must match wactive, which is bytesPerSlot (= VLENB) wide, not a literal 16.
+  val storeUpdate = Mux(slotFired, wactive, VecInit.fill(p.rvvVlenb)(false.B))
   val transactionUpdatedSlot = Mux(slot.store,
       slot.storeUpdate(storeUpdate), loadUpdatedSlot)
   val lsu2RvvFire = if (p.enableRvv) { io.lsu2rvv.get(0).fire } else { false.B }
@@ -1066,7 +1078,7 @@ class LsuV2(p: Parameters) extends Lsu(p) {
   // Slot update
   val slotNext = MuxCase(slot, Seq(
     // Move to inactive if error.
-    (faultReg.valid) -> LsuSlot.inactive(p, 16),
+    (faultReg.valid) -> LsuSlot.inactive(p, p.rvvVlenb),
     // When inactive, dequeue if possible
     (slot.slotIdle() && (opQueue.io.nEnqueued > 0.U)) -> nextSlot,
     // Vector update.
