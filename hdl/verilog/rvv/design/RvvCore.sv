@@ -15,9 +15,17 @@
 module RvvCore #(parameter N = 4,
                  parameter CMD_BUFFER_MAX_CAPACITY = 16,
                  type RegDataT=logic [31:0],
-                 type VRegDataT=logic [127:0],
+                 // Derived from `VLEN, not hardcoded. RvvCoreWrapper.sv (built
+                 // by RvvCore.scala:GenerateCoreShimSource) declares the wires
+                 // it connects here as [VLEN-1:0] / [(VLEN/8)-1:0], but it
+                 // instantiates this module as `RvvCore#(.N (...))` -- N is the
+                 // only parameter it overrides. So at any VLEN other than 128
+                 // the old literal defaults silently mismatched the wrapper's
+                 // wires across the whole LSU interface, with SystemVerilog
+                 // truncating or zero-extending rather than erroring.
+                 type VRegDataT=logic [`VLEN-1:0],
                  type RegAddrT=logic [4:0],
-                 type MaskT=logic [15:0]
+                 type MaskT=logic [`VLENB-1:0]
                  )
 (
   input clk,
@@ -203,6 +211,16 @@ module RvvCore #(parameter N = 4,
     rvv2rvs_frd_ready[0] = async_frd_ready;
     rvv2rvs_frd_ready[1] = 0;
   end
+`ifndef ZVE32F_ON
+  // Without Zve32f the backend has no async_frd port group at all (see the
+  // guard at rvv_backend.sv:85), so these would otherwise be undriven. The
+  // ports stay in RvvCore's interface unconditionally because the Chisel
+  // wrapper in RvvCore.scala declares and connects them unconditionally;
+  // tying them off here keeps that contract without touching the generator.
+  assign rvv2rvs_frd_valid = '0;
+  assign rvv2rvs_frd_addr  = '0;
+  assign rvv2rvs_frd_data  = '0;
+`endif
   assign async_frd_valid = rvv2rvs_frd_valid[0];
   assign async_frd_addr = rvv2rvs_frd_addr[0];
   assign async_frd_data = rvv2rvs_frd_data[0];
