@@ -522,7 +522,35 @@ class Csr(p: Parameters) extends Module {
   val minstret_tl = Mux(minstretEn, wdata, minstret(31,0))
   val minstret_t = Cat(minstret_th, minstret_tl)
   val minstret_written = is_csr_write && (minstretEn || minstrethEn)
-  val minstretThisCycle = io.counters.nRetired
+  // Pipeline the retired-instruction count by one cycle before it reaches the
+  // 64-bit adder. This is fpga_rvlab/TODO.md item 2.
+  //
+  // The path from the retirement count into minstret's carry chain is the
+  // design's critical path on XC7A200T and has been since before the RVV work:
+  // measured -4.301 ns WNS at 20 MHz, 54.0 ns over 92 logic levels (CARRY4=34),
+  // with every failing endpoint landing on minstret_reg[53..63] -- the far end
+  // of the chain. RVV made it worse because vector retirement feeds the count,
+  // so the path now starts in the RVV frontend's instruction queue and crosses
+  // the die: 38.9 ns of those 54.0 ns is routing, not logic. Registering here
+  // cuts that long haul into two cycles; shortening the adder instead would not
+  // have touched the dominant term.
+  //
+  // Architecturally invisible on this core: nothing reads minstret in the cycle
+  // it is written, and CSR reads are already several cycles behind. The count
+  // is delayed, not lost. A CSR write still wins over a pending increment,
+  // exactly as before -- the Mux below already discarded the increment on a
+  // write cycle, so that behaviour is unchanged.
+  //
+  // Measured after the change: WNS -4.301 -> -2.481 ns, TNS -238.8 -> -54.9,
+  // failing endpoints 91 -> 37. The remaining violations still terminate here,
+  // but the cone upstream of this register is now the whole story: 79 logic
+  // levels from the RVV frontend's inst_q through the serial vsetvl
+  // config-state chain (inst_config_state / avl-vs-vlmax comparators in
+  // RvvFrontEnd.sv), 12.7 ns logic + 39.7 ns route. A further register here
+  // buys nothing -- the depth is upstream, in logic shared with deqReady,
+  // which drives real architectural state and so cannot simply be delayed.
+  val minstretThisCycle = RegInit(0.U(io.counters.nRetired.getWidth.W))
+  minstretThisCycle := io.counters.nRetired
   minstret := Mux(minstret_written, minstret_t, minstret + minstretThisCycle)
 
   val trigger_enabled = tdata1.isTrigger6 && tdata1.m

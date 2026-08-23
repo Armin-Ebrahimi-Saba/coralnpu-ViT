@@ -112,7 +112,19 @@ module RvvCore #(parameter N = 4,
   logic [N-1:0] frontend_cmd_valid;
   RVVCmd [N-1:0] frontend_cmd_data;
   logic [$clog2(2*N + 1)-1:0] queue_capacity_internal;
-  RvvFrontEnd#(.N(N)) frontend(
+  // REDUCE_LMUL=0: keep LMUL as the program set it.
+  //
+  // The reduction (RvvFrontEnd.sv) shrinks LMUL when vl is small so the backend
+  // issues fewer uops. It is a throughput optimisation only -- correctness does
+  // not depend on it -- but it sits *inside* the serial vsetvl config-state
+  // chain, adding a 6-way priority mux over vl-1 per instruction slot per SEW,
+  // with slot i+1 starting from slot i's result. That chain is this design's
+  // critical path on XC7A200T (see the minstret comment in Csr.scala): 79 logic
+  // levels from inst_q, almost all of it inst_config_state comparators.
+  //
+  // The cost is extra uops on short-vector code; the gain is timing and LUTs on
+  // a device where the RVV configuration only just fits.
+  RvvFrontEnd#(.N(N), .REDUCE_LMUL(0)) frontend(
       .clk(clk),
       .rstn(rstn),
       .vstart_i(vstart),
