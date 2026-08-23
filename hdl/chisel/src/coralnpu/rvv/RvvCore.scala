@@ -137,9 +137,9 @@ object GenerateCoreShimSource {
             |    output rd_rob2rt_o_GENI_valid,
             |    output rd_rob2rt_o_GENI_w_valid,
             |    output [4:0] rd_rob2rt_o_GENI_w_index,
-            |    output [127:0] rd_rob2rt_o_GENI_w_data,
+            |    output [VLENM1:0] rd_rob2rt_o_GENI_w_data,
             |    output rd_rob2rt_o_GENI_w_type,
-            |    output [15:0] rd_rob2rt_o_GENI_vd_type,
+            |    output [VLENBM1:0] rd_rob2rt_o_GENI_vd_type,
             |    output rd_rob2rt_o_GENI_trap_flag,
             |    output rd_rob2rt_o_GENI_vector_csr_vl,
             |    output rd_rob2rt_o_GENI_vector_csr_vstart,
@@ -150,10 +150,17 @@ object GenerateCoreShimSource {
             |    output rd_rob2rt_o_GENI_vector_csr_lmul,
             |    output rd_rob2rt_o_GENI_vector_csr_lmul_orig,
             |    output rd_rob2rt_o_GENI_vector_csr_vill,
-            |    output [15:0] rd_rob2rt_o_GENI_vxsaturate,
+            |    output [VLENBM1:0] rd_rob2rt_o_GENI_vxsaturate,
             |    output [31:0] rd_rob2rt_o_GENI_uop_pc,
             |    output rd_rob2rt_o_GENI_last_uop_valid,
             """.stripMargin.replaceAll("GENI", i.toString)
+              // ROB2RT_t (rvv_backend.svh:776) sizes w_data as [`VLEN-1:0] and
+              // both vd_type (BYTE_TYPE_t = BYTE_TYPE_e [`VLENB-1:0]) and
+              // vxsaturate as [`VLENB-1:0]. These were written out as literal
+              // 127/15, which is only correct at VLEN=128. VLENB must be
+              // substituted before VLEN, or it would match the VLEN prefix.
+              .replaceAll("VLENBM1", (vlen / 8 - 1).toString)
+              .replaceAll("VLENM1", (vlen - 1).toString)
     }
 
     // Add trap interface outputs

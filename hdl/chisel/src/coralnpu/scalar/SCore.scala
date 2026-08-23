@@ -455,6 +455,18 @@ class SCore(p: Parameters) extends Module {
       for (i <- 0 until p.instructionLanes) {
         io.rvvcore.get.frs(i) := 0.U
       }
+      // There is no float regfile to write back into, so refuse the RVV async
+      // FP writeback port. Without this, enableRvv=true && enableFloat=false
+      // fails elaboration ("sink io_rvvcore_async_frd_ready not fully
+      // initialized") because the only driver of .ready lives in the
+      // enableFloat branch further down.
+      //
+      // This is safe only because the vector FP pipeline is itself compiled
+      // out (ZVE32F_ON undefined, see fpga_rvlab/chip_rvlab.core), which ties
+      // async_frd.valid to 0 in RvvCore.sv. If Zve32f is ever re-enabled
+      // alongside enableFloat=false, vfmv.f.s results would be silently
+      // dropped here -- that combination needs a real answer, not this stub.
+      io.rvvcore.get.async_frd.ready := false.B
     }
 
     io.rvvcore.get.csr.vstart_write <> csr.io.rvv.get.vstart_write
