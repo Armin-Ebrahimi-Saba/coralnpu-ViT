@@ -58,6 +58,21 @@ class CircularBufferMulti[T <: Data](t: T, n: Int, capacity: Int) extends Module
     }
   }
 
+  // The rotate below looks like the expensive part of this module -- it is
+  // bit-granular (RotateVectorLeft shifts `expandedInput.asUInt` by `enqPtr *
+  // elemSize`, so firtool emits a ~log2(capacity*elemSize)-stage log-shifter
+  // over the full width) and, unlike the dequeue side, it cannot be pruned,
+  // because writes really do target all `capacity` slots.
+  //
+  // It is not. Measured 2026-08-14: replacing it with per-slot indexing
+  // (each slot asks "where am I in the incoming batch, and is that position
+  // live", which is n:1 muxes instead of a log-shifter) made things *worse* --
+  // circularBuffer 11,383 -> 12,408 LUTs, design 165,608 -> 165,728. Reverted.
+  //
+  // Do not re-attempt this without first inspecting the firtool output. The
+  // LUT6-counting model that predicts these structures has now missed twice on
+  // this module, in both directions; whatever dominates circularBuffer's ~11k
+  // LUTs is not the rotation network.
   val rotatedInput = RotateVectorLeft(expandedInput, enqPtr)
   for (i <- 0 until capacity) {
     buffer(i) := Mux(rotatedInput(i).valid, rotatedInput(i).bits, buffer(i))
@@ -71,8 +86,22 @@ class CircularBufferMulti[T <: Data](t: T, n: Int, capacity: Int) extends Module
   io.nEnqueued := nEnqueued
   io.nSpace := capacity.U - nEnqueued
 
-  val outputBufferView = RotateVectorRight(buffer, deqPtr)
+  // Read the n live entries by indexing the buffer directly, rather than
+  // RotateVectorRight(buffer, deqPtr) and taking the first n.
+  //
+  // Equivalence: RotateVectorRight(v, s)(i) == v[(i + s) % v.size], because
+  // Vec.asUInt puts element 0 in the low bits and UInt.rotateRight(k) maps
+  // result bit j to input bit (j + k). capacity is asserted a power of two
+  // above, so truncating the sum to log2Ceil(capacity) bits *is* the modulo.
+  //
+  // Measured 2026-08-13: worth only 319 LUTs design-wide. The rotate looks
+  // costly -- bit-granular, log2(capacity*elemSize) log-shifter stages over the
+  // full concatenation -- but only 4 of the 16 outputs are read here, so
+  // firtool had already pruned most of it. Kept because it is clearer and
+  // strictly cheaper, not because it bought area. The enqueue path above is
+  // where the cost actually was.
+  val deqIdxBits = log2Ceil(capacity)
   for (i <- 0 until n) {
-    io.dataOut(i) := outputBufferView(i)
+    io.dataOut(i) := buffer((deqPtr +& i.U)(deqIdxBits - 1, 0))
   }
 }
