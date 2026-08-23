@@ -4,6 +4,12 @@
 `ifndef RVV_ASSERT__SVH
 `include "rvv_backend_sva.svh"
 `endif
+// Compiled only when the Zve32f vector-float profile is enabled. This module
+// is FP-only: its operand/result types (FMA_RS_t, FDIV_RES_t, VFADD, ...) are
+// themselves declared inside `ifdef ZVE32F_ON in rvv_backend.svh, so without
+// this guard the file fails to elaborate the moment ZVE32F_ON is undefined --
+// even though every instantiation of it is already guarded.
+`ifdef ZVE32F_ON
 
 module rvv_backend_fdiv_wrapper(
   clk,
@@ -183,3 +189,4 @@ module rvv_backend_fdiv_wrapper(
   endgenerate
 
 endmodule
+`endif // ZVE32F_ON
