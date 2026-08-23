@@ -1,0 +1,295 @@
+CAPI=2:
+# Copyright 2025 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# =============================================================================
+# chip_rvlab.core - FuseSoC build description for the RVLab board bitstream
+# =============================================================================
+#
+# WHAT THIS FILE IS
+#   A FuseSoC CAPI2 "core" file: the build recipe for the RVLab-board FPGA
+#   image. It answers four questions for FuseSoC:
+#     * which source files make up this design (`filesets`),
+#     * which other cores it needs (the `depend` lists inside those filesets),
+#     * which knobs it exposes (`parameters`),
+#     * how to build it (`targets`: top module, tool, part, parameter values).
+#
+# WHERE IT SITS IN THE FLOW
+#   Bazel (//fpga_rvlab:BUILD) invokes the `fusesoc_build` rule, which runs
+#   FuseSoC on the system name declared below with `--target=synth`. FuseSoC
+#   resolves the dependency graph, stages every file into a build directory,
+#   emits a Vivado project plus a .tcl run script, and runs Vivado through
+#   synthesis, implementation and write_bitstream.
+#
+#   The `CAPI=2:` marker on line 1 is mandatory and must be the very first line
+#   of the file - it is how FuseSoC recognises the file and picks the parser
+#   version. It is not a YAML comment; everything after it is YAML.
+#
+# RELATIONSHIP TO THE NEXUS TARGET
+#   This is the board-specific layer only. The SoC itself lives in
+#   //fpga:coralnpu_soc.core and is shared with the Nexus (xcvu13p) target in
+#   //fpga:chip_nexus.core. Compared with chip_nexus.core, this core has no DDR4
+#   dependency (the board's DDR3 is not wired up; the SoC's DDR AXI ports are
+#   terminated by rtl/ddr_axi_tieoff.sv) and no ISP pblock hook.
+# =============================================================================
+
+# VLNV identifier: vendor:library:name:version. This is the handle everything
+# else uses to refer to this core - the `systems` attribute in
+# //fpga_rvlab:BUILD names it, and FuseSoC's output directory is derived from it
+# (com.google.coralnpu_fpga_rvlab_chip_rvlab_0.1/), which the Bazel rule lists as
+# its output group. Renaming this string means updating both places.
+name: "com.google.coralnpu:fpga_rvlab:chip_rvlab:0.1"
+# Human-readable summary, shown by `fusesoc core show`.
+description: "RVLab-board (Nexys Video, XC7A200T) top-level for CoralNPU."
+
+# -----------------------------------------------------------------------------
+# filesets: named groups of source files, each with its own dependencies.
+# A target (see the bottom of this file) picks the filesets it wants; files are
+# passed to the tool in fileset order, then in the order listed within a fileset.
+# -----------------------------------------------------------------------------
+filesets:
+  # The RTL of the board top level itself.
+  files_rtl:
+    # Other cores that must be built/staged before these files. FuseSoC pulls in
+    # their filesets transitively, so everything the SoC needs (OpenTitan
+    # primitives, TL-UL, the Chisel subsystem, the ISP, ...) arrives through the
+    # first entry rather than being listed here.
+    depend:
+      # The CoralNPU SoC proper: core complex, TCMs, UARTs, SPI, I2C, GPIO.
+      - com.google.coralnpu:fpga:coralnpu_soc
+      # PULP RISC-V debug module, which provides `dmi_jtag` - the JTAG tap that
+      # chip_rvlab.sv instantiates and connects to the SoC's debug port.
+      - pulp-platform:riscv-dbg:0.1
+    files:
+      # Board top level: pads -> IOBUFs -> coralnpu_soc, plus the JTAG tap.
+      - rtl/chip_rvlab.sv
+      # 7-series MMCM clock generation from the board's 100 MHz oscillator.
+      - rtl/clkgen_rvlab.sv
+      # AXI terminator standing in for the absent DDR controller.
+      - rtl/ddr_axi_tieoff.sv
+    # Applies to every file in this fileset. `systemVerilogSource` tells Vivado
+    # to read them with the SystemVerilog parser rather than as Verilog-2001.
+    file_type: systemVerilogSource
+
+  # Physical and timing constraints.
+  files_constraints:
+    files:
+      # Pin assignments, clock definitions and clock groups. See the header of
+      # that file for the full story.
+      - pins_rvlab.xdc
+    # `xdc` makes Vivado add the file as a constraints source rather than an RTL
+    # source, so it is read after elaboration.
+    file_type: xdc
+
+  # Vivado flow hooks. These are TCL scripts, not design sources.
+  files_tcl:
+    files:
+      # Runs when the Vivado project is being set up. `tclSource` means FuseSoC
+      # sources it during project creation - it fixes up the MemInitFile path
+      # under Bazel's sandbox and registers the pre-opt hook below.
+      - vivado_setup_hooks.tcl: { file_type: tclSource }
+      # The next two are `file_type: user` with `copyto`: FuseSoC does not hand
+      # them to Vivado at all, it just copies them into the build directory under
+      # the given name so vivado_setup_hooks.tcl can point Vivado's run steps at
+      # them by path. Without `copyto` they would not be staged and the hook
+      # registration would refer to a missing file.
+      #
+      # Fails the build if any top-level port lacks a PACKAGE_PIN.
+      - check_pin_assignments.tcl: { file_type: user, copyto: check_pin_assignments.tcl }
+      # Registered as STEPS.OPT_DESIGN.TCL.PRE; sources the pin check above so it
+      # runs before implementation rather than after a long place-and-route.
+      - vivado_pre_opt_hooks.tcl: { file_type: user, copyto: vivado_pre_opt_hooks.tcl }
+
+# -----------------------------------------------------------------------------
+# parameters: the knobs this core exposes. Each entry declares a name, a type
+# and a default; a target then lists which ones it accepts, and the caller
+# (//fpga_rvlab:BUILD, via `--Name=value` flags) supplies the values.
+#
+# `paramtype` decides how the value reaches the RTL:
+#   vlogparam  -> a Verilog module parameter on the top level, i.e. Vivado's
+#                 `-generic Name=value`. Must exist as a parameter on
+#                 chip_rvlab.sv or Vivado errors out.
+#   vlogdefine -> a preprocessor `define, visible to every file in the build.
+# -----------------------------------------------------------------------------
+parameters:
+  # Main SoC clock. Sets the MMCM CLKOUT0 divider in clkgen_rvlab and is also
+  # handed to the SoC so its clk_table CSR reports the true frequency to
+  # software (baud-rate and timer maths depend on it).
+  ClockFrequencyMhz:
+    datatype: int
+    description: "Target clock frequency in MHz."
+    default: 50
+    paramtype: vlogparam
+  # ISP clock. No camera is wired up on this board, but the clock is still
+  # generated and reported so the SoC keeps its usual structure.
+  IspClockFrequencyMhz:
+    datatype: int
+    description: "ISP clock frequency in MHz."
+    default: 10
+    paramtype: vlogparam
+  # Source clock for both SPI masters (peripheral and boot flash).
+  SpimClockFrequencyMhz:
+    datatype: int
+    description: "SPIM clock frequency in MHz."
+    default: 100
+    paramtype: vlogparam
+  # Path to a .vmem image used to pre-load the boot ROM at bitstream generation
+  # (via $readmemh). Empty for ITCM-boot builds; the `_rom` Bazel variants pass
+  # the path of the built ROM image. Because Bazel runs FuseSoC in a sandbox
+  # subdirectory, vivado_setup_hooks.tcl rewrites a relative value here into an
+  # absolute one before synthesis.
+  MemInitFile:
+    datatype: str
+    description: Path to ROM
+    default: ""
+    paramtype: vlogparam
+  # Reset value of the program counter. 0 boots from ITCM (the loader pushes
+  # code in over SPI/JTAG); 0x10000000 (268435456) boots from the ROM.
+  BootAddr:
+    datatype: int
+    description: "PC reset value. 0 for ITCM, 0x10000000 for ROM boot."
+    default: 0
+    paramtype: vlogparam
+  # When 1, the SoC releases the core from reset by itself instead of waiting
+  # for a debugger to do it. Set together with BootAddr for ROM-boot builds.
+  EnableAutoboot:
+    datatype: int
+    description: "Enable autonomous boot release"
+    default: 0
+    paramtype: vlogparam
+  # Instruction TCM size. Drives BRAM usage directly, so it is the main lever on
+  # whether a build fits this device - the XC7A200T is far smaller than the
+  # xcvu13p the Nexus target uses.
+  ItcmSizeKBytes:
+    datatype: int
+    description: "ITCM size in KBytes"
+    default: 8
+    paramtype: vlogparam
+  # Data TCM size. Same BRAM caveat as ItcmSizeKBytes.
+  DtcmSizeKBytes:
+    datatype: int
+    description: "DTCM size in KBytes"
+    default: 32
+    paramtype: vlogparam
+  # Selects the technology-independent versions of the OpenTitan `prim_*` cells
+  # instead of an ASIC library. Always true for FPGA builds.
+  USE_GENERIC:
+    datatype: bool
+    description: "Use generic primitives"
+    default: false
+    paramtype: vlogdefine
+  # Enables the Xilinx-specific code paths (hard primitives, BRAM inference
+  # hints) inside the shared RTL.
+  FPGA_XILINX:
+    datatype: bool
+    description: "Use Xilinx FPGA primitives"
+    default: false
+    paramtype: vlogdefine
+  # Keeps the RVV testbench support hooks compiled in. Inherited from the shared
+  # SoC configuration; the Nexus target sets it the same way.
+  TB_SUPPORT:
+    datatype: bool
+    description: "Enable TB support in RVV"
+    default: true
+    paramtype: vlogdefine
+  # RVV vector register length, 64 bits (Parameters.scala rvvVlen). Must match the Chisel subsystem the
+  # Bazel target pulls in, otherwise the two halves of the design disagree.
+  VLEN_64:
+    datatype: bool
+    description: "Set RVV VLEN to 64"
+    default: true
+    paramtype: vlogdefine
+  # Enables the Zve32f (single-precision float vector) profile in RVV.
+  #
+  # NOT listed under the synth target's parameters, so it is not emitted and the
+  # vector FP pipeline is OFF. To turn it back on, add `- ZVE32F_ON=true` there.
+  #
+  # Do NOT try to disable it by setting this to false: it is consumed with
+  # `ifdef, which tests existence not value, so false emits `ZVE32F_ON=0` and
+  # still enables the FP pipeline. Disabling means not declaring it at all.
+  # (Measured 2026-08-07; chip_nexus.core and coralnpu_soc.core still pin it.)
+  #
+  # Undeclaring it used to fail synthesis, because the FP-only design files were
+  # compiled unconditionally while the types they use (VFADD, VFDIV, FDIV_RES_t)
+  # live inside the ifdef. Fixed 2026-08-11 by wrapping those five files --
+  # rvv_backend_fma{,_wrapper}.sv, _fdiv_wrapper.sv, _freduction.sv,
+  # _sqrt7_rec7.sv -- in `ifdef ZVE32F_ON. Every instantiation of them was
+  # already guarded (rvv_backend.sv:922, _div.sv:88, _pmtrdt_unit.sv:149).
+  ZVE32F_ON:
+    datatype: bool
+    description: "Enable ZVE32F RVV profile"
+    default: true
+    paramtype: vlogdefine
+
+# -----------------------------------------------------------------------------
+# targets: the buildable configurations of this core. Each names the filesets it
+# uses, the top-level module, the tool, and the parameter values to apply.
+# -----------------------------------------------------------------------------
+targets:
+  # The implicit target FuseSoC uses when this core is pulled in as a dependency
+  # of something else. The `&default_target` YAML anchor lets `synth` below
+  # inherit this fileset list instead of repeating it.
+  default: &default_target
+    filesets:
+      - files_rtl
+      - files_constraints
+      - files_tcl
+
+  # The bitstream build. This is what //fpga_rvlab:BUILD asks for with
+  # `--target=synth`.
+  synth:
+    # Merge in the `default` target's keys (the fileset list above).
+    <<: *default_target
+    # Name of the top-level module, must match the module in rtl/chip_rvlab.sv.
+    # Vivado synthesises from here and every port of this module needs a pin in
+    # pins_rvlab.xdc.
+    toplevel: chip_rvlab
+    # Which backend FuseSoC generates a project for.
+    default_tool: vivado
+    # Parameters this target accepts. A bare name means "expose it, using the
+    # default above unless the caller overrides it on the command line"; a
+    # `Name=value` entry pins the value here so callers cannot get it wrong.
+    parameters:
+      # Passed through from Bazel: --ClockFrequencyMhz=50.
+      - ClockFrequencyMhz
+      # Passed through from Bazel: --IspClockFrequencyMhz=10.
+      - IspClockFrequencyMhz
+      # Passed through from Bazel: --SpimClockFrequencyMhz=100.
+      - SpimClockFrequencyMhz
+      # Set only by the `_rom` build variants.
+      - MemInitFile
+      # Set only by the `_rom` build variants (0x10000000).
+      - BootAddr
+      # Set only by the `_rom` build variants (1).
+      - EnableAutoboot
+      # 8 for the default memory config, 1024 for `_highmem`.
+      - ItcmSizeKBytes
+      # 32 for the default memory config, 1024 for `_highmem`.
+      - DtcmSizeKBytes
+      # The four defines below are fixed for every FPGA build of this core, so
+      # they are pinned here rather than left to the caller.
+      - USE_GENERIC=true
+      - FPGA_XILINX=true
+      - TB_SUPPORT=true
+      - VLEN_64=true
+      # ZVE32F_ON deliberately absent -- see the parameter comment above.
+    # Backend-specific settings.
+    tools:
+      vivado:
+        # The exact device: Artix-7 200T, SBG484 package, speed grade -1, as
+        # fitted to the Digilent Nexys Video. Matches `part` in
+        # rvlab/flow/rvlab_fpga_top.py. This is the single place the device is
+        # chosen - retargeting another board means changing this string *and*
+        # replacing pins_rvlab.xdc and the clocking in rtl/clkgen_rvlab.sv.
+        part: "xc7a200tsbg484-1"
