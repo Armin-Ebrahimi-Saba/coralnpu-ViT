@@ -131,10 +131,17 @@ class SoCChiselConfig(itcmSize: MemorySize, dtcmSize: MemorySize) {
       moduleClass = "coralnpu.CoreTlul",
       params = CoreTlulParameters(
         lsuDataBits = 128,
+        // EXPERIMENT: RVV on, with the backend cut to DISPATCH2 and ZVE32F
+        // off, to measure whether a reduced vector core fits. Baseline for
+        // comparison: 285,302 LUTs post-opt at DISPATCH3 + ZVE32F.
         enableRvv = true,
         enableFetchL0 = false,
         fetchDataBits = 128,
-        enableFloat = true,
+        // Scalar FPU off. This used to be forced true whenever enableRvv was
+        // true, because SCore only drove the rvvcore async_frd handshake
+        // inside its enableFloat branch; SCore.scala now stubs that port in
+        // the else branch, so the two are independent.
+        enableFloat = false,
         memoryRegions = memoryRegions,
       ),
       hostConnections = Map("io.tl_host" -> "coralnpu_core"),
@@ -167,20 +174,6 @@ class SoCChiselConfig(itcmSize: MemorySize, dtcmSize: MemorySize) {
         ExternalPort("spi_mosi", Bool, In,  "io.spi.mosi"),
         ExternalPort("spi_miso", Bool, Out, "io.spi.miso")
       ),
-    ),
-    ChiselModuleConfig(
-      name = "ispyocto",
-      moduleClass = "ip.ispyocto.IspWrapper",
-      params = IspParameters(),
-      hostConnections = Map(
-        "io.m1_tl_h" -> "ispyocto_m1",
-        "io.m2_tl_h" -> "ispyocto_m2"
-      ),
-      deviceConnections = Map(
-        "io.tl_host" -> "ispyocto_ctrl"
-      ),
-      externalPorts = Seq(
-      )
     ),
     ChiselModuleConfig(
       name = "spi_master",
@@ -246,7 +239,9 @@ class SoCChiselConfig(itcmSize: MemorySize, dtcmSize: MemorySize) {
     ChiselModuleConfig(
       name = "sram",
       moduleClass = "soc.TlulSram",
-      params = TlulSramParameters(sramSizeBytes = 4 * 1024 * 1024, globalBaseAddr = 0x20000000),
+      // EXPERIMENT: 256 KiB, matching the RVV baseline measurement so the
+      // delta is purely the vector-backend configuration change.
+      params = TlulSramParameters(sramSizeBytes = 256 * 1024, globalBaseAddr = 0x20000000),
       deviceConnections = Map("io.tl" -> "sram"),
       externalPorts = Seq.empty
     )

@@ -71,14 +71,20 @@ class CoralNPUChiselSubsystemIO(val hostParams: Seq[bus.TLULParameters], val dev
   val ddr_mem_axi = new AxiMasterIO(32, 256, 1)
 
   // ISP Ports (Manual exposure for FPGA integration)
+  // The ISP is optional: dropping "ispyocto_ctrl" from CrossbarConfig removes
+  // these ports, the AXI bridges, and the isp_axi_clk domain along with it.
+  val hasIsp = cfg.devices.exists(_.name == "ispyocto_ctrl")
+
   // Control Interface (Slave): CPU -> Xbar -> ISP
   // Using generic Host2Device bundle
-  val ispyocto_ctrl = new OpenTitanTileLink.Host2Device(deviceParams(cfg.devices.indexWhere(_.name == "ispyocto_ctrl")))
+  val ispyocto_ctrl = if (hasIsp) {
+    Some(new OpenTitanTileLink.Host2Device(deviceParams(cfg.devices.indexWhere(_.name == "ispyocto_ctrl"))))
+  } else None
 
   // Master Interfaces (Master): ISP -> AXI2TLUL -> Xbar -> Memory
   // Need Flipped AxiMasterIO because Subsystem acts as Slave to ISP
-  val ispyocto_m1_axi = Flipped(new AxiMasterIO(32, 64, 4))
-  val ispyocto_m2_axi = Flipped(new AxiMasterIO(32, 64, 4))
+  val ispyocto_m1_axi = if (hasIsp) Some(Flipped(new AxiMasterIO(32, 64, 4))) else None
+  val ispyocto_m2_axi = if (hasIsp) Some(Flipped(new AxiMasterIO(32, 64, 4))) else None
 }
 
 import chisel3.experimental.BaseModule
@@ -331,42 +337,44 @@ class CoralNPUChiselSubsystem(val hostParams: Seq[bus.TLULParameters], val devic
     io.ddr_mem_axi <> ddr_mem_axi_conv.io.axi
 
     // --- ISP Integration (Manual Wiring) ---
-    // Wired to external IOs instead of internal module.
+    // Wired to external IOs instead of internal module. Skipped entirely when
+    // the ISP is absent from CrossbarConfig.
+    if (io.hasIsp) {
+      // 1. Control Interface (TLUL Slave)
+      // Map Config Port ["ispyocto_ctrl"] -> IO
+      io.ispyocto_ctrl.get <> xbar.io.devices("ispyocto_ctrl")
 
-    // 1. Control Interface (TLUL Slave)
-    // Map Config Port ["ispyocto_ctrl"] -> IO
-    io.ispyocto_ctrl <> xbar.io.devices("ispyocto_ctrl")
+      // 2. AXI Master 1 -> TLUL Host
+      // Map IO [AXI] -> Bridge -> Xbar Port ["ispyocto_m1"]
+      val ispAsyncPorts = io.async_ports_hosts("isp_axi_clk").asInstanceOf[ClockResetBundle]
+      val m1HostName = "ispyocto_m1"
+      val ispAxiParams = new Parameters
+      ispAxiParams.lsuDataBits = 64
 
-    // 2. AXI Master 1 -> TLUL Host
-    // Map IO [AXI] -> Bridge -> Xbar Port ["ispyocto_m1"]
-    val ispAsyncPorts = io.async_ports_hosts("isp_axi_clk").asInstanceOf[ClockResetBundle]
-    val m1HostName = "ispyocto_m1"
-    val ispAxiParams = new Parameters
-    ispAxiParams.lsuDataBits = 64
+      val axibm1 = withClockAndReset(ispAsyncPorts.clock, ispAsyncPorts.reset) {
+        Module(new Axi2TLUL(ispAxiParams, () => new OpenTitanTileLink_A_User, () => new OpenTitanTileLink_D_User))
+      }
+      axibm1.io.axi <> io.ispyocto_m1_axi.get
+      xbar.io.hosts(m1HostName).a.valid := axibm1.io.tl_a.valid
+      axibm1.io.tl_a.ready := xbar.io.hosts(m1HostName).a.ready
+      xbar.io.hosts(m1HostName).a.bits := axibm1.io.tl_a.bits
+      xbar.io.hosts(m1HostName).a.bits.user.instr_type := MuBi4.False.asUInt
+      axibm1.io.tl_d <> xbar.io.hosts(m1HostName).d
 
-    val axibm1 = withClockAndReset(ispAsyncPorts.clock, ispAsyncPorts.reset) {
-      Module(new Axi2TLUL(ispAxiParams, () => new OpenTitanTileLink_A_User, () => new OpenTitanTileLink_D_User))
+      // 3. AXI Master 2 -> TLUL Host
+      // Map IO [AXI] -> Bridge -> Xbar Port ["ispyocto_m2"]
+      val m2HostName = "ispyocto_m2"
+
+      val axibm2 = withClockAndReset(ispAsyncPorts.clock, ispAsyncPorts.reset) {
+        Module(new Axi2TLUL(ispAxiParams, () => new OpenTitanTileLink_A_User, () => new OpenTitanTileLink_D_User))
+      }
+      axibm2.io.axi <> io.ispyocto_m2_axi.get
+      xbar.io.hosts(m2HostName).a.valid := axibm2.io.tl_a.valid
+      axibm2.io.tl_a.ready := xbar.io.hosts(m2HostName).a.ready
+      xbar.io.hosts(m2HostName).a.bits := axibm2.io.tl_a.bits
+      xbar.io.hosts(m2HostName).a.bits.user.instr_type := MuBi4.False.asUInt
+      axibm2.io.tl_d <> xbar.io.hosts(m2HostName).d
     }
-    axibm1.io.axi <> io.ispyocto_m1_axi
-    xbar.io.hosts(m1HostName).a.valid := axibm1.io.tl_a.valid
-    axibm1.io.tl_a.ready := xbar.io.hosts(m1HostName).a.ready
-    xbar.io.hosts(m1HostName).a.bits := axibm1.io.tl_a.bits
-    xbar.io.hosts(m1HostName).a.bits.user.instr_type := MuBi4.False.asUInt
-    axibm1.io.tl_d <> xbar.io.hosts(m1HostName).d
-
-    // 3. AXI Master 2 -> TLUL Host
-    // Map IO [AXI] -> Bridge -> Xbar Port ["ispyocto_m2"]
-    val m2HostName = "ispyocto_m2"
-
-    val axibm2 = withClockAndReset(ispAsyncPorts.clock, ispAsyncPorts.reset) {
-      Module(new Axi2TLUL(ispAxiParams, () => new OpenTitanTileLink_A_User, () => new OpenTitanTileLink_D_User))
-    }
-    axibm2.io.axi <> io.ispyocto_m2_axi
-    xbar.io.hosts(m2HostName).a.valid := axibm2.io.tl_a.valid
-    axibm2.io.tl_a.ready := xbar.io.hosts(m2HostName).a.ready
-    xbar.io.hosts(m2HostName).a.bits := axibm2.io.tl_a.bits
-    xbar.io.hosts(m2HostName).a.bits.user.instr_type := MuBi4.False.asUInt
-    axibm2.io.tl_d <> xbar.io.hosts(m2HostName).d
   }
 }
 
