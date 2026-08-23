@@ -55,7 +55,7 @@ module ClockGate(
 `elsif FPGA_XILINX
   // Xilinx FPGA Specific ClockGate
   BUFGCE #(
-    .SIM_DEVICE("ULTRASCALE_PLUS")
+    .SIM_DEVICE("7SERIES")
   ) u_bufgce (
     .I (clk_i),
     .CE(enable | te),
