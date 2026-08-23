@@ -25,8 +25,11 @@ uint32_t out_buf[4] __attribute__((section(".data")));  // 4 in use.
 
 __attribute__((used, retain)) void test_intrinsic(const uint32_t *x,
                                                   uint32_t *y) {
-  vuint32m1_t v = __riscv_vlse32_v_u32m1(x, /*stride=*/8, /*vl=*/4);
-  __riscv_vse32_v_u32m1(y, v, 4);
+  // VLMAX-derived, not a literal: the old constant was VLMAX at VLEN=128,
+  // and at a smaller VLEN vsetvl saturates vl below it.
+  const size_t vl = __riscv_vsetvlmax_e32m1();
+  vuint32m1_t v = __riscv_vlse32_v_u32m1(x, /*stride=*/8, vl);
+  __riscv_vse32_v_u32m1(y, v, vl);
 }
 
 __attribute__((used, retain)) void test_vector(const uint32_t *x, uint32_t *y) {

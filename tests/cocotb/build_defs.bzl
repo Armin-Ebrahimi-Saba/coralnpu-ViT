@@ -17,6 +17,23 @@
 load("@coralnpu_hw//third_party/python:requirements.bzl", "requirement")
 load("//rules:coco_tb.bzl", "cocotb_test_suite")
 
+# Vector register length, in bits. Single source of truth for the cocotb builds:
+# it produces both the `VLEN_<n>` define handed to the RTL and the
+# CORALNPU_VLEN environment variable the Python tests read (see
+# coralnpu_test_utils/rvv_type_util.py).
+#
+# Keeping these two derived from one constant matters more than it looks.
+# Nothing cross-checks the RTL's VLEN against the tests' assumed VLEN, and a
+# mismatch does not fail loudly -- the tests simply drive more elements than the
+# hardware has lanes, and the extra ones come back wrong. That reads exactly
+# like a data corruption bug in the vector unit, which is how it presented when
+# VLEN moved to 64 while the tests still assumed 128.
+#
+# Must also match Parameters.scala:rvvVlen on the Chisel side.
+RVV_VLEN = 64
+
+RVV_TEST_ENV = ["CORALNPU_VLEN=%d" % RVV_VLEN]
+
 VERILATOR_BUILD_ARGS = [
     "-Wno-WIDTH",
     "-Wno-CASEINCOMPLETE",
@@ -34,7 +51,7 @@ VERILATOR_BUILD_ARGS = [
     "-DUSE_GENERIC=\"\"",
     "-DTB_SUPPORT",
     "-DZVE32F_ON",
-    "-DVLEN_128",
+    "-DVLEN_%d" % RVV_VLEN,
     "-Ihdl/verilog",
     "-LDFLAGS \"-rdynamic\"",
 ]
@@ -74,7 +91,7 @@ VCS_DEFINES = {
     "USE_GENERIC": "",
     "TB_SUPPORT": "",
     "ZVE32F_ON": "",
-    "VLEN_128": "",
+    "VLEN_%d" % RVV_VLEN: "",
     # Skips default value checks for RTSEL and WTSEL pins in TSMC simulation models
     "TSMC_NO_TESTPINS_DEFAULT_VALUE_CHECK": "",
 }

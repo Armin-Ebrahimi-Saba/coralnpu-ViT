@@ -21,6 +21,8 @@ import os
 
 from bazel_tools.tools.python.runfiles import runfiles
 from coralnpu_test_utils.sim_test_fixture import Fixture
+from coralnpu_test_utils.rvv_type_util import (
+    VLEN, VLENB, SEW_TO_BITS, LMUL_TO_FRACTION, vlmax)
 
 import ctypes
 import math
@@ -375,7 +377,7 @@ async def arithmetic_m1_vanilla_ops(dut):
             "ssra",
             "ssrl",
         ],
-        num_bytes=16,
+        num_bytes=VLENB,
     )
 
 
@@ -405,7 +407,7 @@ async def float32_arithmetic_m1_vanilla_ops(dut):
             # "fsgnjn",
             # "fsgnjx",
         ],
-        num_bytes=16,
+        num_bytes=VLENB,
     )
 
 
@@ -496,7 +498,7 @@ async def reduction_m1_vanilla_ops(dut):
         dut=dut,
         dtypes=["int8", "int16", "int32", "uint8", "uint16", "uint32"],
         math_ops=["redsum", "redmin", "redmax", "redand", "redor", "redxor"],
-        num_bytes=16,
+        num_bytes=VLENB,
     )
 
 
@@ -506,7 +508,7 @@ async def float32_reduction_m1_vanilla_ops(dut):
         dut=dut,
         dtypes=["float"],
         math_ops=["fredusum", "fredosum", "fredmin", "fredmax"],
-        num_bytes=16,
+        num_bytes=VLENB,
     )
 
 
@@ -565,7 +567,7 @@ async def reduction_m1_failure_ops(dut):
         dut=dut,
         dtypes=["int8", "int16", "int32", "uint8", "uint16", "uint32"],
         math_ops=["redsum", "redmin", "redmax"],
-        num_bytes=16)
+        num_bytes=VLENB)
 
 
 async def _widen_math_ops_test_impl(
@@ -743,7 +745,7 @@ async def vnsra_test(dut):
             assert False, "Unsupported in_dtype"
         return {
             'impl': impl,
-            'vl': vl,
+            'vl': _narrow_vl(impl, vl),
             'in_dtype': in_dtype,
             'maxshift': maxshift,
             'vxs': vxs,
@@ -813,7 +815,7 @@ async def vnsrl_test(dut):
             assert False, "Unsupported in_dtype"
         return {
             'impl': impl,
-            'vl': vl,
+            'vl': _narrow_vl(impl, vl),
             'in_dtype': in_dtype,
             'maxshift': maxshift,
             'vxs': vxs,
@@ -881,7 +883,7 @@ async def vnclip_test(dut):
             assert False, "Unsupported in_dtype"
         return {
             'impl': impl,
-            'vl': vl,
+            'vl': _narrow_vl(impl, vl),
             'in_dtype': in_dtype,
             'maxshift': maxshift,
             'vxs': vxs,
@@ -1114,7 +1116,7 @@ async def comparison_op_vx(dut):
                     await fixture.write("vl", np.array([vl], dtype=np.uint32))
                     await fixture.write("vs2", vs2_data)
                     await fixture.write("xs2", xs2_data.astype(np.uint32))
-                    await fixture.write("vd", np.zeros(128, dtype=np.uint8))
+                    await fixture.write("vd", np.zeros(VLENB * 8, dtype=np.uint8))
 
                     await fixture.write_ptr("impl", test_fn_name)
                     await fixture.run_to_halt()
@@ -1172,7 +1174,7 @@ async def comparison_op_vv(dut):
                     await fixture.write("vl", np.array([vl], dtype=np.uint32))
                     await fixture.write("vs2", vs2_data)
                     await fixture.write("vs1", vs1_data)
-                    await fixture.write("vd", np.zeros(128, dtype=np.uint8))
+                    await fixture.write("vd", np.zeros(VLENB * 8, dtype=np.uint8))
 
                     await fixture.write_ptr("impl", test_fn_name)
                     await fixture.run_to_halt()
@@ -1327,8 +1329,8 @@ async def _widen_wide_math_ops_test_impl(
                 print(f"ERROR: symbol {fn_name} not found in {elf_name}")
                 continue
 
-            # VLEN=128, LMUL=1
-            vl = min(num_test_values, 128 // sew)
+            # One full register group at LMUL=1, i.e. VLMAX = VLEN/SEW.
+            vl = min(num_test_values, VLEN // sew)
             rng = np.random.default_rng()
             vs2_data = rng.integers(
                 np.iinfo(out_dtype).min,
@@ -1411,7 +1413,7 @@ async def extension_op_test(dut):
             if fn_name not in fixture.symbols:
                 continue
 
-            vl = 128 // out_sew  # Process full register group at M1
+            vl = VLEN // out_sew  # Process full register group at M1
             rng = np.random.default_rng()
             vs1_data = rng.integers(
                 np.iinfo(in_dtype).min,
@@ -1711,8 +1713,59 @@ def reference_ssrl(lhs, rhs):
     return res.astype(dtype)
 
 
-# Test name, vl, vs1 type, xs2 type, vd type
-SAME_TYPE_TEST_CASES = [
+# vtype.vlmul encodings, keyed by the suffix the test symbols use.
+_LMUL_SUFFIX_TO_ENC = {
+    "mf4": 0b110,
+    "mf2": 0b111,
+    "m1": 0b000,
+    "m2": 0b001,
+    "m4": 0b010,
+    "m8": 0b011,
+}
+
+
+def _narrow_vl(impl, vl_at_vlen128):
+    """Rescale a narrowing/widening case's vl for the configured VLEN.
+
+    These tables were written at VLEN=128 and each impl appears twice: once at
+    VLMAX and once at VLMAX-1, to cover the full and partial-tail cases. The
+    destination type is already encoded in the intrinsic name (`..._i16mf2`), so
+    both the VLEN=128 VLMAX and the current one are derivable -- preserve the
+    *offset from VLMAX* rather than the absolute number, which keeps a "full"
+    case full and a "one short" case one short at any VLEN.
+    """
+    m = re.search(r"_[iu](8|16|32)(mf[248]|m[1248])$", impl)
+    assert m, f"cannot infer destination type from {impl!r}"
+    sew_bits = int(m.group(1))
+    lmul = _LMUL_SUFFIX_TO_ENC[m.group(2)]
+    sew = {bits: enc for enc, bits in SEW_TO_BITS.items()}[sew_bits]
+    fraction = dict(LMUL_TO_FRACTION)[lmul]
+    vlmax_at_vlen128 = int(128 * fraction // sew_bits)
+    deficit = vlmax_at_vlen128 - vl_at_vlen128
+    return max(1, vlmax(sew, lmul) - deficit)
+
+
+def _retarget(cases):
+    """Recompute each case's vl (= VLMAX) for the configured VLEN.
+
+    The vl column in the tables below was written for VLEN=128. It is fully
+    determined by the source element width and the LMUL already named in the
+    test symbol -- VLMAX = VLEN * LMUL / SEW -- so rather than maintain a second
+    hand-written table per VLEN, derive it. At VLEN=128 this is the identity;
+    at VLEN=64 every value halves.
+    """
+    retargeted = []
+    for name, _vl_at_vlen128, vs_dtype, xs_dtype, vd_dtype in cases:
+        lmul = _LMUL_SUFFIX_TO_ENC[name.rsplit("_", 1)[-1]]
+        sew_bits = np.dtype(vs_dtype).itemsize * 8
+        sew = {bits: enc for enc, bits in SEW_TO_BITS.items()}[sew_bits]
+        retargeted.append((name, vlmax(sew, lmul), vs_dtype, xs_dtype, vd_dtype))
+    return retargeted
+
+
+# Test name, vl, vs1 type, xs2 type, vd type.
+# vl values are as at VLEN=128; _retarget rewrites them for the build's VLEN.
+SAME_TYPE_TEST_CASES = _retarget([
     ("test_i8_mf4", 4, np.int8, np.int8, np.int8),
     ("test_i8_mf2", 8, np.int8, np.int8, np.int8),
     ("test_i8_m1", 16, np.int8, np.int8, np.int8),
@@ -1743,7 +1796,7 @@ SAME_TYPE_TEST_CASES = [
     ("test_u32_m2", 8, np.uint32, np.uint32, np.uint32),
     ("test_u32_m4", 16, np.uint32, np.uint32, np.uint32),
     ("test_u32_m8", 32, np.uint32, np.uint32, np.uint32),
-]
+])
 
 SIGNED_ONLY_TEST_CASES = [
     x for x in SAME_TYPE_TEST_CASES if np.issubdtype(x[2], np.signedinteger)
@@ -1776,7 +1829,7 @@ SIGNED_LHS_UNSIGNED_RHS_ONLY_TEST_CASES = [
     if np.dtype(lhs_dtype).kind == "i"
 ]
 
-WIDENING_BINARY_VX_TEST_CASES = [
+WIDENING_BINARY_VX_TEST_CASES = _retarget([
     ("test_i8_mf4", 4, np.int8, np.int8, np.int16),
     ("test_i8_mf2", 8, np.int8, np.int8, np.int16),
     ("test_i8_m1", 16, np.int8, np.int8, np.int16),
@@ -1786,14 +1839,14 @@ WIDENING_BINARY_VX_TEST_CASES = [
     ("test_i16_m1", 8, np.int16, np.int16, np.int32),
     ("test_i16_m2", 16, np.int16, np.int16, np.int32),
     ("test_i16_m4", 32, np.int16, np.int16, np.int32),
-]
+])
 
-FLOAT_SAME_TYPE_TEST_CASES = [
+FLOAT_SAME_TYPE_TEST_CASES = _retarget([
     ("test_f32_m1", 4, np.float32, np.float32, np.float32),
     ("test_f32_m2", 8, np.float32, np.float32, np.float32),
     ("test_f32_m4", 16, np.float32, np.float32, np.float32),
     ("test_f32_m8", 32, np.float32, np.float32, np.float32),
-]
+])
 
 FLOAT_CROSS_CONVERT_TEST_CASES = [
     c for c in WIDENING_BINARY_VX_TEST_CASES if c[2] in (np.int16, np.uint16)
@@ -1885,7 +1938,7 @@ async def binary_op_vx(dut):
                         await fixture.write("xs2", scalar_full)
                     else:
                         await fixture.write('xs2', xs2_data.astype(np.uint32))
-                    await fixture.write('vd', np.zeros(128, dtype=np.uint8))
+                    await fixture.write('vd', np.zeros(VLENB * 8, dtype=np.uint8))
 
                     # Execute the test function
                     await fixture.write_ptr('impl', test_fn_name)

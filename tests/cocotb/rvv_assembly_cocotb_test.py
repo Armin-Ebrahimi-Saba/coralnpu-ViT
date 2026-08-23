@@ -3,7 +3,7 @@ import itertools
 import numpy as np
 import tqdm
 from coralnpu_test_utils.core_mini_axi_interface import CoreMiniAxiInterface
-from coralnpu_test_utils.rvv_type_util import construct_vtype, DTYPE_TO_SEW, SEWS, SEW_TO_LMULS_AND_VLMAXS, LMUL_TO_EMUL
+from coralnpu_test_utils.rvv_type_util import construct_vtype, DTYPE_TO_SEW, SEWS, SEW_TO_LMULS_AND_VLMAXS, LMUL_TO_EMUL, VLEN, VLENB, vlmax as compute_vlmax
 from coralnpu_test_utils.sim_test_fixture import Fixture
 from bazel_tools.tools.python.runfiles import runfiles
 
@@ -45,6 +45,54 @@ def _illegal_vtype(sew, lmul):
     return False
 
 
+# vtype.vlmul encodings, keyed by the suffix the test symbols use.
+_LMUL_SUFFIX_TO_ENC = {
+    "mf4": 0b110,
+    "mf2": 0b111,
+    "m1": 0b000,
+    "m2": 0b001,
+    "m4": 0b010,
+    "m8": 0b011,
+}
+_LMUL_ENC_TO_SUFFIX = {v: k for k, v in _LMUL_SUFFIX_TO_ENC.items()}
+_SEW_ENC_TO_DTYPE = {0b000: np.int8, 0b001: np.int16, 0b010: np.int32}
+
+
+def _slide_cases(op, with_offsets=True, offset_overrides=None):
+    """Slide test cases for every (SEW, LMUL) legal at the configured VLEN.
+
+    These were hand-tabulated for VLEN=128, but every number in them is a pure
+    function of VLMAX: vl covers {VLMAX, VLMAX-1}, and where the op takes an
+    offset it covers {0, log2(VLMAX)-1, VLMAX-2, VLMAX} -- none, a small
+    non-trivial shift, one short of the end, and the whole register group.
+    Degenerate values are dropped, which matters at VLEN=64 where the narrowest
+    configurations bottom out at VLMAX=2.
+
+    Verified to reproduce the original hand-written lists entry for entry at
+    VLEN=128.
+    """
+    overrides = offset_overrides or {}
+    cases = []
+    for sew, pairs in sorted(SEW_TO_LMULS_AND_VLMAXS.items()):
+        for lmul, vmax in pairs:
+            impl = "%s_i%d%s" % (op, 8 << sew, _LMUL_ENC_TO_SUFFIX[lmul])
+            vls = list(dict.fromkeys(v for v in (vmax, vmax - 1) if v >= 1))
+            if not with_offsets:
+                offsets = [0]
+            elif impl in overrides:
+                offsets = overrides[impl]
+            else:
+                offsets = list(dict.fromkeys(
+                    o for o in (0, max(vmax.bit_length() - 2, 0), vmax - 2, vmax)
+                    if o >= 0))
+            cases += [
+                {"impl": impl, "dtype": _SEW_ENC_TO_DTYPE[sew],
+                 "vl": vl, "offset": offset}
+                for vl in vls for offset in offsets
+            ]
+    return cases
+
+
 @cocotb.test()
 async def core_mini_rvv_load(dut):
     """Testbench to test RVV load intrinsics.
@@ -60,7 +108,7 @@ async def core_mini_rvv_load(dut):
     r = runfiles.Create()
 
     elf_path = r.Rlocation("coralnpu_hw/tests/cocotb/rvv/rvv_load.elf")
-    num_test_bytes = 16
+    num_test_bytes = VLENB
     intial_pass = True
     if not elf_path:
         raise ValueError("elf_path must consist a valid path")
@@ -108,7 +156,7 @@ async def core_mini_rvv_add(dut):
     r = runfiles.Create()
 
     elf_path = r.Rlocation("coralnpu_hw/tests/cocotb/rvv/rvv_add.elf")
-    num_test_bytes = 16
+    num_test_bytes = VLENB
     intial_pass = True
 
     if not elf_path:
@@ -168,15 +216,17 @@ async def core_mini_vstart_store(dut):
         input_addr = core_mini_axi.lookup_symbol(f, "input_data")
         output_addr = core_mini_axi.lookup_symbol(f, "output_data")
 
+    # e8/m1 => VLMAX == VLENB, which is what the .S now asks vsetvli for.
+    n = VLENB
     input_data = np.random.randint(
-        np.iinfo(np.uint8).min, np.iinfo(np.uint8).max, 16, dtype=np.uint8)
+        np.iinfo(np.uint8).min, np.iinfo(np.uint8).max, n, dtype=np.uint8)
     await core_mini_axi.write(input_addr, input_data)
-    await core_mini_axi.write(output_addr, np.zeros(16, dtype=np.uint8))
+    await core_mini_axi.write(output_addr, np.zeros(n, dtype=np.uint8))
 
     await core_mini_axi.execute_from(entry_point)
     await core_mini_axi.wait_for_wfi()
 
-    output_data = (await core_mini_axi.read(output_addr, 16)).view(np.uint8)
+    output_data = (await core_mini_axi.read(output_addr, n)).view(np.uint8)
 
     # vstart is 4, so first 4 elements are skipped.
     # 12 elements are stored.
@@ -318,24 +368,19 @@ async def core_mini_vcpop_test(dut):
     # mask is not accessible from here.
     fixture = await Fixture.Create(dut)
     r = runfiles.Create()
-    cases = [
-        {'impl': 'vcpop_m_b1', 'vl': 128},
-        {'impl': 'vcpop_m_b1', 'vl': 121},
-        {'impl': 'vcpop_m_b1', 'vl': 120},
-        {'impl': 'vcpop_m_b2', 'vl': 64},
-        {'impl': 'vcpop_m_b2', 'vl': 57},
-        {'impl': 'vcpop_m_b2', 'vl': 56},
-        {'impl': 'vcpop_m_b4', 'vl': 32},
-        {'impl': 'vcpop_m_b4', 'vl': 25},
-        {'impl': 'vcpop_m_b4', 'vl': 24},
-        {'impl': 'vcpop_m_b8', 'vl': 16},
-        {'impl': 'vcpop_m_b8', 'vl': 9},
-        {'impl': 'vcpop_m_b8', 'vl': 8},
-        {'impl': 'vcpop_m_b16', 'vl': 8},
-        {'impl': 'vcpop_m_b16', 'vl': 1},
-        {'impl': 'vcpop_m_b32', 'vl': 4},
-        {'impl': 'vcpop_m_b32', 'vl': 1},
-    ]
+    # vcpop_m_bN counts bits in a mask with one bit per N bits of vector, so
+    # its VLMAX is VLEN/N. Where that is big enough, also cover the two lengths
+    # straddling the byte boundary below it; at VLEN=64 the narrow ratios bottom
+    # out at VLMAX=2, where vlmax-8 would be an illegal vl of 0.
+    cases = []
+    for _ratio in (1, 2, 4, 8, 16, 32):
+        _vlmax_bits = VLEN // _ratio
+        if _vlmax_bits < 1:
+            continue
+        _vls = ([_vlmax_bits, _vlmax_bits - 7, _vlmax_bits - 8]
+                if _vlmax_bits >= 16 else [_vlmax_bits, 1])
+        for _vl in dict.fromkeys(v for v in _vls if v >= 1):
+            cases.append({'impl': 'vcpop_m_b%d' % _ratio, 'vl': _vl})
     await fixture.load_elf_and_lookup_symbols(
         r.Rlocation('coralnpu_hw/tests/cocotb/rvv/vcpop_test.elf'),
         ['vl', 'in_buf', 'result', 'impl'] + [c['impl'] for c in cases],
@@ -446,22 +491,12 @@ async def core_mini_vl_test(dut):
         vtype_addr = core_mini_axi.lookup_symbol(f, "vtype")
         result_vl_addr = core_mini_axi.lookup_symbol(f, "result_vl")
 
+    # Every legal (SEW, LMUL, VLMAX) triple for the configured VLEN. This was a
+    # literal table valid only at VLEN=128; rvv_type_util derives it now.
     cases = [
-        (0b000, 0b110, 4),   # SEW8, mf4, vlmax=4
-        (0b000, 0b111, 8),   # SEW8, mf2, vlmax=8
-        (0b000, 0b000, 16),  # SEW8, m1, vlmax=16
-        (0b000, 0b001, 32),  # SEW8, m2, vlmax=32
-        (0b000, 0b010, 64),  # SEW8, m4, vlmax=64
-        (0b000, 0b011, 128), # SEW8, m8, vlmax=128
-        (0b001, 0b111, 4),   # SEW16, mf2, vlmax=4
-        (0b001, 0b000, 8),   # SEW16, m1, vlmax=8
-        (0b001, 0b001, 16),  # SEW16, m2, vlmax=16
-        (0b001, 0b010, 32),  # SEW16, m4, vlmax=32
-        (0b001, 0b011, 64),  # SEW16, m8, vlmax=64
-        (0b010, 0b000, 4),   # SEW32, m1, vlmax=4
-        (0b010, 0b001, 8),   # SEW32, m2, vlmax=8
-        (0b010, 0b010, 16),  # SEW32, m4, vlmax=16
-        (0b010, 0b011, 32),  # SEW32, m8, vlmax=32
+        (sew, lmul, vlmax_value)
+        for sew, pairs in sorted(SEW_TO_LMULS_AND_VLMAXS.items())
+        for lmul, vlmax_value in pairs
     ]
     for sew, lmul, vlmax in tqdm.tqdm(cases):
         await core_mini_axi.write_word(sew_addr, sew)
@@ -513,88 +548,22 @@ async def vsetvl_test(dut):
         for sew, t in SEW_TO_LMULS_AND_VLMAXS.items()
         for lmul, vlmax in t
     ] + [
-        # TODO(davidgao): lookup vlmax and generate impl names
+        # Implements the TODO that was here: the impl names and their VLMAXs are
+        # both derivable, and the literal list was VLEN=128 only.
         {
-            'impl': 'vsetvli_max_e8mf4',
-            'vtype': construct_vtype(1, 1, sew=0b000, lmul=0b110),
-            'vlmax': 4,
-        },
-        {
-            'impl': 'vsetvli_max_e8mf2',
-            'vtype': construct_vtype(1, 1, sew=0b000, lmul=0b111),
-            'vlmax': 8,
-        },
-        {
-            'impl': 'vsetvli_max_e8m1',
-            'vtype': construct_vtype(1, 1, sew=0b000, lmul=0b000),
-            'vlmax': 16,
-        },
-        {
-            'impl': 'vsetvli_max_e8m2',
-            'vtype': construct_vtype(1, 1, sew=0b000, lmul=0b001),
-            'vlmax': 32,
-        },
-        {
-            'impl': 'vsetvli_max_e8m4',
-            'vtype': construct_vtype(1, 1, sew=0b000, lmul=0b010),
-            'vlmax': 64,
-        },
-        {
-            'impl': 'vsetvli_max_e8m8',
-            'vtype': construct_vtype(1, 1, sew=0b000, lmul=0b011),
-            'vlmax': 128,
-        },
-        {
-            'impl': 'vsetvli_max_e16mf2',
-            'vtype': construct_vtype(1, 1, sew=0b001, lmul=0b111),
-            'vlmax': 4,
-        },
-        {
-            'impl': 'vsetvli_max_e16m1',
-            'vtype': construct_vtype(1, 1, sew=0b001, lmul=0b000),
-            'vlmax': 8,
-        },
-        {
-            'impl': 'vsetvli_max_e16m2',
-            'vtype': construct_vtype(1, 1, sew=0b001, lmul=0b001),
-            'vlmax': 16,
-        },
-        {
-            'impl': 'vsetvli_max_e16m4',
-            'vtype': construct_vtype(1, 1, sew=0b001, lmul=0b010),
-            'vlmax': 32,
-        },
-        {
-            'impl': 'vsetvli_max_e16m8',
-            'vtype': construct_vtype(1, 1, sew=0b001, lmul=0b011),
-            'vlmax': 64,
-        },
-        {
-            'impl': 'vsetvli_max_e32m1',
-            'vtype': construct_vtype(1, 1, sew=0b010, lmul=0b000),
-            'vlmax': 4,
-        },
-        {
-            'impl': 'vsetvli_max_e32m2',
-            'vtype': construct_vtype(1, 1, sew=0b010, lmul=0b001),
-            'vlmax': 8,
-        },
-        {
-            'impl': 'vsetvli_max_e32m4',
-            'vtype': construct_vtype(1, 1, sew=0b010, lmul=0b010),
-            'vlmax': 16,
-        },
-        {
-            'impl': 'vsetvli_max_e32m8',
-            'vtype': construct_vtype(1, 1, sew=0b010, lmul=0b011),
-            'vlmax': 32,
-        },
+            'impl': 'vsetvli_max_e%d%s' % (8 << sew, _LMUL_ENC_TO_SUFFIX[lmul]),
+            'vtype': construct_vtype(1, 1, sew=sew, lmul=lmul),
+            'vlmax': vlmax_value,
+        }
+        for sew, pairs in sorted(SEW_TO_LMULS_AND_VLMAXS.items())
+        for lmul, vlmax_value in pairs
+    ] + [
         # TODO(davidgao): do we wan to test all vtype pairs for this one?
         {
             'impl': 'vsetvli_keep',
             'vtype': construct_vtype(1, 1, sew=0b000, lmul=0b000),
-            'avl': 15,
-            'vlmax': 16,
+            'avl': compute_vlmax(0b000, 0b000) - 1,
+            'vlmax': compute_vlmax(0b000, 0b000),
         },
     ]
 
@@ -725,52 +694,7 @@ async def vslideup_test(dut):
         return np.concat((
             dest[0:offset], src[0:max(vl-offset, 0)]))
 
-    cases = [
-        {'impl': 'vslideup_i8mf4', 'dtype': np.int8, 'vl': vl, 'offset': offset}
-        for vl in [4, 3] for offset in [0, 1, 2, 4]
-    ] + [
-        {'impl': 'vslideup_i8mf2', 'dtype': np.int8, 'vl': vl, 'offset': offset}
-        for vl in [8, 7] for offset in [0, 2, 6, 8]
-    ] + [
-        {'impl': 'vslideup_i8m1', 'dtype': np.int8, 'vl': vl, 'offset': offset}
-        for vl in [16, 15] for offset in [0, 3, 14, 16]
-    ] + [
-        {'impl': 'vslideup_i8m2', 'dtype': np.int8, 'vl': vl, 'offset': offset}
-        for vl in [32, 31] for offset in [0, 4, 30, 32]
-    ] + [
-        {'impl': 'vslideup_i8m4', 'dtype': np.int8, 'vl': vl, 'offset': offset}
-        for vl in [64, 63] for offset in [0, 5, 62, 64]
-    ] + [
-        {'impl': 'vslideup_i8m8', 'dtype': np.int8, 'vl': vl, 'offset': offset}
-        for vl in [128, 127] for offset in [0, 6, 126, 128]
-    ] + [
-        {'impl': 'vslideup_i16mf2', 'dtype': np.int16, 'vl': vl, 'offset': offset}
-        for vl in [4, 3] for offset in [0, 1, 2, 4]
-    ] + [
-        {'impl': 'vslideup_i16m1', 'dtype': np.int16, 'vl': vl, 'offset': offset}
-        for vl in [8, 7] for offset in [0, 2, 6, 8]
-    ] + [
-        {'impl': 'vslideup_i16m2', 'dtype': np.int16, 'vl': vl, 'offset': offset}
-        for vl in [16, 15] for offset in [0, 3, 14, 16]
-    ] + [
-        {'impl': 'vslideup_i16m4', 'dtype': np.int16, 'vl': vl, 'offset': offset}
-        for vl in [32, 31] for offset in [0, 4, 30, 32]
-    ] + [
-        {'impl': 'vslideup_i16m8', 'dtype': np.int16, 'vl': vl, 'offset': offset}
-        for vl in [64, 63] for offset in [0, 5, 62, 64]
-    ] + [
-        {'impl': 'vslideup_i32m1', 'dtype': np.int32, 'vl': vl, 'offset': offset}
-        for vl in [4, 3] for offset in [0, 1, 2, 4]
-    ] + [
-        {'impl': 'vslideup_i32m2', 'dtype': np.int32, 'vl': vl, 'offset': offset}
-        for vl in [8, 7] for offset in [0, 2, 6, 8]
-    ] + [
-        {'impl': 'vslideup_i32m4', 'dtype': np.int32, 'vl': vl, 'offset': offset}
-        for vl in [16, 15] for offset in [0, 3, 14, 16]
-    ] + [
-        {'impl': 'vslideup_i32m8', 'dtype': np.int32, 'vl': vl, 'offset': offset}
-        for vl in [32, 31] for offset in [0, 4, 30, 32]
-    ]
+    cases = _slide_cases('vslideup')
     await vslide_test(dut, cases, expfunc)
 
 
@@ -782,52 +706,12 @@ async def vslidedown_test(dut):
             src[offset:max(vl, offset)],
             np.zeros(max(offset, 0), dtype=src.dtype)))
 
-    cases = [
-        {'impl': 'vslidedown_i8mf4', 'dtype': np.int8, 'vl': vl, 'offset': offset}
-        for vl in [4, 3] for offset in [1, 2]
-    ] + [
-        {'impl': 'vslidedown_i8mf2', 'dtype': np.int8, 'vl': vl, 'offset': offset}
-        for vl in [8, 7] for offset in [0, 2, 6, 8]
-    ] + [
-        {'impl': 'vslidedown_i8m1', 'dtype': np.int8, 'vl': vl, 'offset': offset}
-        for vl in [16, 15] for offset in [0, 3, 14, 16]
-    ] + [
-        {'impl': 'vslidedown_i8m2', 'dtype': np.int8, 'vl': vl, 'offset': offset}
-        for vl in [32, 31] for offset in [0, 4, 30, 32]
-    ] + [
-        {'impl': 'vslidedown_i8m4', 'dtype': np.int8, 'vl': vl, 'offset': offset}
-        for vl in [64, 63] for offset in [0, 5, 62, 64]
-    ] + [
-        {'impl': 'vslidedown_i8m8', 'dtype': np.int8, 'vl': vl, 'offset': offset}
-        for vl in [128, 127] for offset in [0, 6, 126, 128]
-    ] + [
-        {'impl': 'vslidedown_i16mf2', 'dtype': np.int16, 'vl': vl, 'offset': offset}
-        for vl in [4, 3] for offset in [0, 1, 2, 4]
-    ] + [
-        {'impl': 'vslidedown_i16m1', 'dtype': np.int16, 'vl': vl, 'offset': offset}
-        for vl in [8, 7] for offset in [0, 2, 6, 8]
-    ] + [
-        {'impl': 'vslidedown_i16m2', 'dtype': np.int16, 'vl': vl, 'offset': offset}
-        for vl in [16, 15] for offset in [0, 3, 14, 16]
-    ] + [
-        {'impl': 'vslidedown_i16m4', 'dtype': np.int16, 'vl': vl, 'offset': offset}
-        for vl in [32, 31] for offset in [0, 4, 30, 32]
-    ] + [
-        {'impl': 'vslidedown_i16m8', 'dtype': np.int16, 'vl': vl, 'offset': offset}
-        for vl in [64, 63] for offset in [0, 5, 62, 64]
-    ] + [
-        {'impl': 'vslidedown_i32m1', 'dtype': np.int32, 'vl': vl, 'offset': offset}
-        for vl in [4, 3] for offset in [0, 1, 2, 4]
-    ] + [
-        {'impl': 'vslidedown_i32m2', 'dtype': np.int32, 'vl': vl, 'offset': offset}
-        for vl in [8, 7] for offset in [0, 2, 6, 8]
-    ] + [
-        {'impl': 'vslidedown_i32m4', 'dtype': np.int32, 'vl': vl, 'offset': offset}
-        for vl in [16, 15] for offset in [0, 3, 14, 16]
-    ] + [
-        {'impl': 'vslidedown_i32m8', 'dtype': np.int32, 'vl': vl, 'offset': offset}
-        for vl in [32, 31] for offset in [0, 4, 30, 32]
-    ]
+    cases = _slide_cases(
+        'vslidedown',
+        # The hand-written list used {1, 2} for the narrowest LMUL rather
+        # than the usual set; preserved so coverage is unchanged at VLEN=128.
+        offset_overrides={'vslidedown_i8mf4': [1, 2]},
+    )
     await vslide_test(dut, cases, expfunc, ignore_tail=True)
 
 
@@ -837,52 +721,7 @@ async def vslide1up_test(dut):
     def expfunc(dest, src, scalar, vl, offset):
         return np.concat((scalar, src[0:max(vl-1, 0)]))
 
-    cases = [
-        {'impl': 'vslide1up_i8mf4', 'dtype': np.int8, 'vl': vl, 'offset': 0}
-        for vl in [4, 3]
-    ] + [
-        {'impl': 'vslide1up_i8mf2', 'dtype': np.int8, 'vl': vl, 'offset': 0}
-        for vl in [8, 7]
-    ] + [
-        {'impl': 'vslide1up_i8m1', 'dtype': np.int8, 'vl': vl, 'offset': 0}
-        for vl in [16, 15]
-    ] + [
-        {'impl': 'vslide1up_i8m2', 'dtype': np.int8, 'vl': vl, 'offset': 0}
-        for vl in [32, 31]
-    ] + [
-        {'impl': 'vslide1up_i8m4', 'dtype': np.int8, 'vl': vl, 'offset': 0}
-        for vl in [64, 63]
-    ] + [
-        {'impl': 'vslide1up_i8m8', 'dtype': np.int8, 'vl': vl, 'offset': 0}
-        for vl in [128, 127]
-    ] + [
-        {'impl': 'vslide1up_i16mf2', 'dtype': np.int16, 'vl': vl, 'offset': 0}
-        for vl in [4, 3]
-    ] + [
-        {'impl': 'vslide1up_i16m1', 'dtype': np.int16, 'vl': vl, 'offset': 0}
-        for vl in [8, 7]
-    ] + [
-        {'impl': 'vslide1up_i16m2', 'dtype': np.int16, 'vl': vl, 'offset': 0}
-        for vl in [16, 15]
-    ] + [
-        {'impl': 'vslide1up_i16m4', 'dtype': np.int16, 'vl': vl, 'offset': 0}
-        for vl in [32, 31]
-    ] + [
-        {'impl': 'vslide1up_i16m8', 'dtype': np.int16, 'vl': vl, 'offset': 0}
-        for vl in [64, 63]
-    ] + [
-        {'impl': 'vslide1up_i32m1', 'dtype': np.int32, 'vl': vl, 'offset': 0}
-        for vl in [4, 3]
-    ] + [
-        {'impl': 'vslide1up_i32m2', 'dtype': np.int32, 'vl': vl, 'offset': 0}
-        for vl in [8, 7]
-    ] + [
-        {'impl': 'vslide1up_i32m4', 'dtype': np.int32, 'vl': vl, 'offset': 0}
-        for vl in [16, 15]
-    ] + [
-        {'impl': 'vslide1up_i32m8', 'dtype': np.int32, 'vl': vl, 'offset': 0}
-        for vl in [32, 31]
-    ]
+    cases = _slide_cases('vslide1up', with_offsets=False)
     await vslide_test(dut, cases, expfunc)
 
 
@@ -892,50 +731,5 @@ async def vslide1down_test(dut):
     def expfunc(dest, src, scalar, vl, offset):
         return np.concat((src[1:max(vl, 1)], scalar))
 
-    cases = [
-        {'impl': 'vslide1down_i8mf4', 'dtype': np.int8, 'vl': vl, 'offset': 0}
-        for vl in [4, 3]
-    ] + [
-        {'impl': 'vslide1down_i8mf2', 'dtype': np.int8, 'vl': vl, 'offset': 0}
-        for vl in [8, 7]
-    ] + [
-        {'impl': 'vslide1down_i8m1', 'dtype': np.int8, 'vl': vl, 'offset': 0}
-        for vl in [16, 15]
-    ] + [
-        {'impl': 'vslide1down_i8m2', 'dtype': np.int8, 'vl': vl, 'offset': 0}
-        for vl in [32, 31]
-    ] + [
-        {'impl': 'vslide1down_i8m4', 'dtype': np.int8, 'vl': vl, 'offset': 0}
-        for vl in [64, 63]
-    ] + [
-        {'impl': 'vslide1down_i8m8', 'dtype': np.int8, 'vl': vl, 'offset': 0}
-        for vl in [128, 127]
-    ] + [
-        {'impl': 'vslide1down_i16mf2', 'dtype': np.int16, 'vl': vl, 'offset': 0}
-        for vl in [4, 3]
-    ] + [
-        {'impl': 'vslide1down_i16m1', 'dtype': np.int16, 'vl': vl, 'offset': 0}
-        for vl in [8, 7]
-    ] + [
-        {'impl': 'vslide1down_i16m2', 'dtype': np.int16, 'vl': vl, 'offset': 0}
-        for vl in [16, 15]
-    ] + [
-        {'impl': 'vslide1down_i16m4', 'dtype': np.int16, 'vl': vl, 'offset': 0}
-        for vl in [32, 31]
-    ] + [
-        {'impl': 'vslide1down_i16m8', 'dtype': np.int16, 'vl': vl, 'offset': 0}
-        for vl in [64, 63]
-    ] + [
-        {'impl': 'vslide1down_i32m1', 'dtype': np.int32, 'vl': vl, 'offset': 0}
-        for vl in [4, 3]
-    ] + [
-        {'impl': 'vslide1down_i32m2', 'dtype': np.int32, 'vl': vl, 'offset': 0}
-        for vl in [8, 7]
-    ] + [
-        {'impl': 'vslide1down_i32m4', 'dtype': np.int32, 'vl': vl, 'offset': 0}
-        for vl in [16, 15]
-    ] + [
-        {'impl': 'vslide1down_i32m8', 'dtype': np.int32, 'vl': vl, 'offset': 0}
-        for vl in [32, 31]
-    ]
+    cases = _slide_cases('vslide1down', with_offsets=False)
     await vslide_test(dut, cases, expfunc)

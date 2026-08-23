@@ -19,6 +19,7 @@ load("//rules:coralnpu_v2.bzl", "coralnpu_v2_binary")
 load("//rules:utils.bzl", "template_rule")
 load(
     "//tests/cocotb:build_defs.bzl",
+    "RVV_TEST_ENV",
     "VCS_BUILD_ARGS",
     "VCS_DEFINES",
     "VCS_TEST_ARGS",
@@ -389,6 +390,7 @@ cocotb_test_suite(
     testcases = RVV_ASSEMBLY_TESTCASES,
     testcases_vname = "RVV_ASSEMBLY_TESTCASES",
     tests_kwargs = {
+        "extra_env": RVV_TEST_ENV,
         "hdl_toplevel": "RvvCoreMiniAxi",
         "waves": False,
         "seed": "42",
@@ -617,6 +619,7 @@ cocotb_test_suite(
     testcases = RVV_LOAD_STORE_TESTCASES,
     testcases_vname = "RVV_LOAD_STORE_TESTCASES",
     tests_kwargs = {
+        "extra_env": RVV_TEST_ENV,
         "hdl_toplevel": "RvvCoreMiniAxi",
         "waves": False,
         "seed": "42",
@@ -648,6 +651,7 @@ cocotb_test_suite(
     testcases = RVV_ARITHMETIC_TESTCASES,
     testcases_vname = "RVV_ARITHMETIC_TESTCASES",
     tests_kwargs = {
+        "extra_env": RVV_TEST_ENV,
         "hdl_toplevel": "RvvCoreMiniAxi",
         "waves": False,
         "seed": "42",
@@ -656,6 +660,7 @@ cocotb_test_suite(
             "//coralnpu_test_utils:sim_test_fixture",
             "@bazel_tools//tools/python/runfiles",
             requirement("tqdm"),
+            "//coralnpu_test_utils:rvv_type_util",
         ],
         "data": [
             "//tests/cocotb/rvv/arithmetics:rvv_arith_tests",
@@ -698,6 +703,7 @@ cocotb_test_suite(
     testcases = RVV_ML_OPS_TESTCASES,
     testcases_vname = "RVV_ML_OPS_TESTCASES",
     tests_kwargs = {
+        "extra_env": RVV_TEST_ENV,
         "hdl_toplevel": "RvvCoreMiniAxi",
         "waves": False,
         "seed": "42",
@@ -705,6 +711,7 @@ cocotb_test_suite(
         "deps": [
             "//coralnpu_test_utils:sim_test_fixture",
             "@bazel_tools//tools/python/runfiles",
+            "//coralnpu_test_utils:rvv_type_util",
         ],
         "data": ["//tests/cocotb/rvv/ml_ops:rvv_mlop_tests"],
         "size": "enormous",

@@ -21,8 +21,11 @@ uint8_t out_buf[64] __attribute__((section(".data")));
 
 __attribute__((used, retain)) void test_intrinsic(const uint8_t *x,
                                                   uint8_t *y) {
-  vuint8m2_t v = __riscv_vle8_v_u8m2(x, /*vl=*/32);
-  __riscv_vse8_v_u8m2(y, v, /*vl=*/32);
+  // VLMAX-derived, not a literal: the old constant was VLMAX at VLEN=128,
+  // and at a smaller VLEN vsetvl saturates vl below it.
+  const size_t vl = __riscv_vsetvlmax_e8m2();
+  vuint8m2_t v = __riscv_vle8_v_u8m2(x, vl);
+  __riscv_vse8_v_u8m2(y, v, vl);
 }
 
 int main(int argc, char **argv) {

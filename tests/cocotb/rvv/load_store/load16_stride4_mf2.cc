@@ -23,8 +23,11 @@ uint16_t out_buf[8] __attribute__((section(".data")));  // 4 in use.
 
 __attribute__((used, retain)) void test_intrinsic(const uint16_t *x,
                                                   uint16_t *y) {
-  vuint16mf2_t v = __riscv_vlse16_v_u16mf2(x, /*stride=*/4, /*vl=*/4);
-  __riscv_vse16_v_u16mf2(y, v, 4);
+  // VLMAX-derived, not a literal: the old constant was VLMAX at VLEN=128,
+  // and at a smaller VLEN vsetvl saturates vl below it.
+  const size_t vl = __riscv_vsetvlmax_e16mf2();
+  vuint16mf2_t v = __riscv_vlse16_v_u16mf2(x, /*stride=*/4, vl);
+  __riscv_vse16_v_u16mf2(y, v, vl);
 }
 
 __attribute__((used, retain)) void test_vector(const uint16_t *x, uint16_t *y) {

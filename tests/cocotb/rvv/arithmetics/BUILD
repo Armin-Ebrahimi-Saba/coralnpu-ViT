@@ -15,6 +15,7 @@
 load("//rules:coralnpu_v2.bzl", "coralnpu_v2_binary")
 load("//rules:utils.bzl", "template_rule")
 load("//tests/cocotb/rvv/arithmetics:rvv_arithmetic.bzl", "rvv_arithmetic_test", "rvv_reduction_test", "rvv_widen_arithmetic_test")
+load("//tests/cocotb:build_defs.bzl", "RVV_VLEN")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -107,11 +108,16 @@ FLOAT_DTYPES = [
     ("32", "f", "float", "4"),
 ]
 
+# vl_step is VLMAX for the *output* element width at LMUL=1, i.e. VLEN/out_sew:
+# the template widens into an m4 group and then stores it back as four m1
+# chunks of vl_step elements each. The old literals (8 and 4) were those values
+# at VLEN=128 only, which made the generated .elf write four chunks sized for a
+# wider machine than it was running on.
 WIDEN_DTYPES = [
-    ("i", "int8", "int16", "8", "16", "8", "256"),
-    ("i", "int16", "int32", "16", "32", "4", "256"),
-    ("u", "uint8", "uint16", "8", "16", "8", "256"),
-    ("u", "uint16", "uint32", "16", "32", "4", "256"),
+    ("i", "int8", "int16", "8", "16", str(RVV_VLEN // 16), "256"),
+    ("i", "int16", "int32", "16", "32", str(RVV_VLEN // 32), "256"),
+    ("u", "uint8", "uint16", "8", "16", str(RVV_VLEN // 16), "256"),
+    ("u", "uint16", "uint32", "16", "32", str(RVV_VLEN // 32), "256"),
 ]
 
 MATH_OP_TYPE_PAIRS = [

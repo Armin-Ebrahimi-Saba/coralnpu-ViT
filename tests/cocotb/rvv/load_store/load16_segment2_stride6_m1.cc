@@ -20,13 +20,16 @@ uint16_t out_buf[32] __attribute__((section(".data")));
 
 __attribute__((used, retain)) void test_intrinsic(const uint16_t *x,
                                                   uint16_t *y) {
-  vuint16m1x2_t v = __riscv_vlsseg2e16_v_u16m1x2(in_buf, 6, 8);
+  // VLMAX-derived, not a literal: the old constant was VLMAX at VLEN=128,
+  // and at a smaller VLEN vsetvl saturates vl below it.
+  const size_t vl = __riscv_vsetvlmax_e16m1();
+  vuint16m1x2_t v = __riscv_vlsseg2e16_v_u16m1x2(in_buf, 6, vl);
 
   vuint16m2_t vv = __riscv_vcreate_v_u16m1_u16m2(
       __riscv_vget_v_u16m1x2_u16m1(v, 0),
       __riscv_vget_v_u16m1x2_u16m1(v, 1));
 
-  __riscv_vse16_v_u16m2(y, vv, /*vl=*/16);
+  __riscv_vse16_v_u16m2(y, vv, 2 * vl);
 }
 
 int main(int argc, char **argv) {

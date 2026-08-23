@@ -33,7 +33,11 @@ main:
     la t0, input_data
     la t1, output_data
 
-    vsetivli x0, 16, e8, m1, ta, ma
+    # vl = VLMAX for e8/m1 (the `vsetvli rd, x0` form with rd != x0).
+    # This was `vsetivli x0, 16, ...`, and 16 is VLMAX only at VLEN=128;
+    # at VLEN=64 vsetvl saturates vl to 8 and the upper half is never
+    # stored, which looks like a vstart bug rather than a vl one.
+    vsetvli t3, x0, e8, m1, ta, ma
     vle8.v v1, (t0)
 
     li t2, 4

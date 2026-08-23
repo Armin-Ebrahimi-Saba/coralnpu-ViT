@@ -21,8 +21,12 @@ uint16_t out_buf[32] __attribute__((section(".data")));
 
 __attribute__((used, retain)) void test_intrinsic(const uint16_t *x,
                                                   uint16_t *y) {
-  vuint16m2_t v = __riscv_vle16_v_u16m2(x, /*vl=*/16);
-  __riscv_vse16_v_u16m2(y, v, /*vl=*/16);
+  // VLMAX, not the literal 16: 16 is VLEN*2/16 only at VLEN=128, and at a
+  // smaller VLEN the vsetvl saturates vl to VLMAX anyway, so the literal made
+  // the test expect more elements than the hardware can hold.
+  const size_t vl = __riscv_vsetvlmax_e16m2();
+  vuint16m2_t v = __riscv_vle16_v_u16m2(x, vl);
+  __riscv_vse16_v_u16m2(y, v, vl);
 }
 
 int main(int argc, char **argv) {
