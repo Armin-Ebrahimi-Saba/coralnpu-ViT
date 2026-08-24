@@ -50,8 +50,16 @@ void udelay(uint32_t us) {
 }
 
 void spi_flash_init(void) {
-  // Div=20, CPOL=0, CPHA=0, Enable=1
-  spi_set_control(flash_base(), SPI_CTRL_DIV(20) | SPI_CTRL_ENABLE);
+  // SCK target 2 MHz, CPOL=0, CPHA=0, derived from the SPIM clock via
+  // clk_table rather than a fixed divisor.
+  //
+  // This was a literal SPI_CTRL_DIV(20), which is 2.38 MHz only at the 100 MHz
+  // SPIM clock it was written against -- it was the one divisor in this tree
+  // that did not track clk_table. On the Nexys Video, where SPIM is 90 MHz, it
+  // would silently have become 2.14 MHz. That is wrong in the safe direction
+  // for a boot flash, which is exactly why it would have gone unnoticed until
+  // some future board moved SPIM the other way.
+  spi_init(flash_base(), /*target_mhz=*/2, /*cpol=*/0, /*cpha=*/0);
   // CSMODE=1 (manual CS control) for multi-byte transactions
   spi_set_csmode(flash_base(), 1);
   // CSID[0]=0 → CS deasserted (high) in manual mode
