@@ -53,7 +53,16 @@ module ClockGate(
   );
 
 `elsif FPGA_XILINX
-  // Xilinx FPGA Specific ClockGate
+  // Xilinx FPGA Specific ClockGate.
+  //
+  // SIM_DEVICE picks the simulation model, so it has to follow the target
+  // family rather than be pinned to either value: 7SERIES is right for the
+  // Nexys Video (XC7A200T, //fpga_rvlab) and wrong for the Nexus SOM
+  // (xcvu13p, //fpga). Vivado only warns and retargets when it disagrees, so
+  // a hardcoded value is quiet in synthesis and only misleads in simulation.
+  // FPGA_XILINX_7SERIES is set by fpga_rvlab/chip_rvlab.core; UltraScale+
+  // stays the default so the Nexus target is unchanged.
+`ifdef FPGA_XILINX_7SERIES
   BUFGCE #(
     .SIM_DEVICE("7SERIES")
   ) u_bufgce (
@@ -61,6 +70,15 @@ module ClockGate(
     .CE(enable | te),
     .O (clk_o)
   );
+`else
+  BUFGCE #(
+    .SIM_DEVICE("ULTRASCALE_PLUS")
+  ) u_bufgce (
+    .I (clk_i),
+    .CE(enable | te),
+    .O (clk_o)
+  );
+`endif
 `else
   // Default: Verilator implementation
   logic en_latch /* verilator clock_enable */;
