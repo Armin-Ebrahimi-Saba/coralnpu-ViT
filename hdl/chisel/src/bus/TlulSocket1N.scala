@@ -12,13 +12,23 @@ class TlulErrorResponder(p: TLULParameters) extends Module {
     val tl_h = Flipped(new OpenTitanTileLink.Host2Device(p))
   })
 
-  io.tl_h.a.ready := true.B
-
   val d = RegInit(MakeInvalid(new OpenTitanTileLink.D_Channel(p)))
 
-  d.valid := io.tl_h.a.fire
-  d.bits.size := Mux(io.tl_h.a.fire, io.tl_h.a.bits.size, d.bits.size)
-  d.bits.source := Mux(io.tl_h.a.fire, io.tl_h.a.bits.source, d.bits.source)
+  // One response in flight, held until the host takes it. This used to accept
+  // a request every cycle and pulse d.valid for one cycle regardless of
+  // d.ready, so an error response offered while the host FIFO was not ready
+  // vanished and the access that should have faulted hung instead. The whole
+  // point of this block is that a stray address faults; that only holds if
+  // the fault is delivered.
+  io.tl_h.a.ready := !d.valid
+
+  when(io.tl_h.a.fire) {
+    d.valid := true.B
+    d.bits.size := io.tl_h.a.bits.size
+    d.bits.source := io.tl_h.a.bits.source
+  }.elsewhen(io.tl_h.d.fire) {
+    d.valid := false.B
+  }
   d.bits.opcode := TLULOpcodesD.AccessAck.asUInt
   d.bits.param := 0.U
   d.bits.sink := 0.U

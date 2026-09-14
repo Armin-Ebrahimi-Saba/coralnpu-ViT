@@ -59,6 +59,16 @@ chisel_library(
 )
 
 chisel_test(
+    name = "tlul_error_responder_test",
+    srcs = ["TlulErrorResponderTest.scala"],
+    deps = [
+        ":bus",
+        "//hdl/chisel/src/common:testing",
+        "//hdl/chisel/src/coralnpu:coralnpu_params",
+    ],
+)
+
+chisel_test(
     name = "tlul_to_sram_test",
     srcs = [
         "TLULTestUtils.scala",
