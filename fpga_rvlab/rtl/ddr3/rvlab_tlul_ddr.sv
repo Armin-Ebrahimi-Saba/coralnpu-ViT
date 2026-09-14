@@ -1,0 +1,563 @@
+// SPDX-License-Identifier: SHL-2.1
+// SPDX-FileCopyrightText: 2026 RVLab Contributors
+
+module rvlab_tlul_ddr (
+  input logic clk_i,  // sys_clk
+  input logic rst_ni,
+
+  input logic clk_100mhz_i,
+
+  // TL-UL slave interface
+  input  tlul_pkg::tl_h2d_t tl_i,
+  output tlul_pkg::tl_d2h_t tl_o,
+  input  tlul_pkg::tl_h2d_t tl_ctrl_i,
+  output tlul_pkg::tl_d2h_t tl_ctrl_o,
+
+  inout  wire [15:0] ddr3_dq,
+  inout  wire [ 1:0] ddr3_dqs_n,
+  inout  wire [ 1:0] ddr3_dqs_p,
+  output wire [14:0] ddr3_addr,
+  output wire [ 2:0] ddr3_ba,
+  output wire        ddr3_ras_n,
+  output wire        ddr3_cas_n,
+  output wire        ddr3_we_n,
+  output wire        ddr3_reset_n,
+  output wire [ 0:0] ddr3_ck_p,
+  output wire [ 0:0] ddr3_ck_n,
+  output wire [ 0:0] ddr3_cke,
+  output wire [ 1:0] ddr3_dm,
+  output wire [ 0:0] ddr3_odt
+);
+
+  import rvlab_ddr_pkg::*;
+  import ddr_ctrl_reg_pkg::*;
+
+  /*
+    Control Interface Registers:
+      - DDR Status:
+        - Present
+        - Calibration complete
+        - Calibration status
+      - Control:
+        - Self refresh
+        - Reset
+      - Tags / cache interface?
+        -> Tag/Dirty mem support
+           additional read ports
+  */
+
+  //////////////////////////////
+  //                          //
+  // CONTROL+STATUS REGISTERS //
+  //                          //
+  //////////////////////////////
+
+  logic       ctrl_ddr_present;
+  logic       ctrl_calib_complete;
+  logic [4:0] ctrl_calib_status;
+  logic       ctrl_ddr_self_refresh;
+  logic       ctrl_ddr_rst_n;
+
+  ddr_ctrl_reg2hw_t reg2hw;
+  ddr_ctrl_hw2reg_t hw2reg;
+
+  ddr_ctrl_reg_top reg_top_i (
+    .clk_i,
+    .rst_ni,
+    .tl_i     (tl_ctrl_i),
+    .tl_o     (tl_ctrl_o),
+    .reg2hw,
+    .hw2reg,
+    .devmode_i('0)
+  );
+
+  assign hw2reg.status.present.d = ctrl_ddr_present;
+  assign hw2reg.status.calib_complete.d = ctrl_calib_complete;
+  assign hw2reg.status.calib_status.d = ctrl_calib_status;
+
+  /* Stalled-transaction watchdog.
+   *
+   * A CPU wedged on a DDR3 load cannot be halted, so the debugger cannot
+   * report where it is. JTAG system-bus reads still work, so record in
+   * hardware what the core can no longer be asked: which request went
+   * unanswered, from which master, and for how long. Pure observer -- it
+   * drives nothing on the bus. */
+  logic [31:0] wdog_addr, wdog_stat;
+
+  student_tl_watch watch_i (
+    .clk_i,
+    .rst_ni,
+    .tl_h2d_i   (tl_i),
+    .tl_d2h_i   (tl_o),
+    .wdog_addr_o(wdog_addr),
+    .wdog_stat_o(wdog_stat)
+  );
+
+  assign hw2reg.wdog_addr.d = wdog_addr;
+  assign hw2reg.wdog_stat.d = wdog_stat;
+
+  assign ctrl_ddr_self_refresh = reg2hw.ctrl.self_refresh.q;
+  assign ctrl_ddr_rst_n = reg2hw.ctrl.rst_n.q;
+
+`ifdef WITH_EXT_DRAM
+
+  localparam int BLKMGR_REQBUF_SIZE = 16; // Minimum 16 to reach max. DDR3 bandwidth
+  localparam int BLKMGR_REQBUF_IDXW = $clog2(BLKMGR_REQBUF_SIZE);
+  localparam int AUXW = BLKMGR_REQBUF_IDXW + DDR_ANCW;
+
+  logic            ddr3if_stb;
+  logic            ddr3if_we;
+  logic [    24:0] ddr3if_blk_addr;
+  logic [   127:0] ddr3if_wdata;
+  logic [    15:0] ddr3if_wmask;
+  logic [AUXW-1:0] ddr3if_req_aux;
+  logic            ddr3if_stall;
+  logic            ddr3if_ack;
+  logic [   127:0] ddr3if_rdata;
+  logic [AUXW-1:0] ddr3if_rsp_aux;
+
+  ///////////////////
+  //               //
+  // MAIN TOPOLOGY //
+  //               //
+  ///////////////////
+
+  /* Clock */
+
+  logic clk_ctrl;
+  logic clk_ref;
+  logic clk_fast;
+  logic clk_fast90;
+
+  logic ddr_rstn, ddr_locked;
+
+  rvlab_ddr_clkmgr clkmgr_i (
+    .clk_100mhz_i,
+    .clk_ctrl_o  (clk_ctrl),
+    .clk_ref_o   (clk_ref),
+    .clk_fast_o  (clk_fast),
+    .clk_fast90_o(clk_fast90),
+    .locked_o    (ddr_locked)
+  );
+
+  /* LLC */
+
+  ddr3_h2d_t blockmgr_req, llc_req, prefetch_req;
+  ddr3_d2h_t blockmgr_rsp, llc_rsp, prefetch_rsp;
+
+  tlul_pkg::tl_h2d_t cache_req, err_resp_req;
+  tlul_pkg::tl_d2h_t cache_rsp, err_resp_rsp;
+
+  // rvlab_ddr_cache ignores its front-end d_ready and pulses d_valid for a
+  // single cycle, so a host that is unready on that cycle loses the response
+  // permanently -- see src/tb/rvlab_ddr_dready_tb.sv, and student_gemm.sv for
+  // the retry timer the accelerator needs without this. The skid buffer takes
+  // every response the cycle it is offered and holds it for the real host, so
+  // the cache is never asked to honour a d_ready it does not implement.
+  tlul_pkg::tl_h2d_t llc_req_tl;
+  tlul_pkg::tl_d2h_t llc_rsp_tl;
+
+  /* The skid buffer was added for the cache's d_ready defect, before the
+   * a_ready mux above was found and fixed. Its credit throttle deasserts
+   * a_ready, which is precisely the signal that mishandling made requests
+   * vanish, so whether it still helps or now hurts is an open question --
+   * hence the switch. */
+  localparam bit USE_RSP_HOLD = 1'b0;
+
+  if (USE_RSP_HOLD) begin : gen_rsp_hold
+  student_tl_rsp_hold #(
+    .DEPTH(2)
+  ) ddr_rsp_hold_i (
+    .clk_i,
+    .rst_ni,
+
+    .tl_h_i(cache_req),
+    .tl_h_o(cache_rsp),
+
+    .tl_d_o(llc_req_tl),
+    .tl_d_i(llc_rsp_tl)
+  );
+  end else begin : gen_no_rsp_hold
+    assign llc_req_tl = cache_req;
+    assign cache_rsp  = llc_rsp_tl;
+  end
+
+  rvlab_ddr_cache #(
+    .IDX_BITS(9)
+  ) ddr_llc_i (
+    .clk_i,
+    .rst_ni,
+
+    .tl_i(llc_req_tl),
+    .tl_o(llc_rsp_tl),
+
+    .block_req_o(llc_req),
+    .block_rsp_i(llc_rsp)
+  );
+
+  // The tl_i/tl_o interface has an additional
+  // check for whether the DDR system is
+  // currently not calibrated. If it isn't,
+  // requests are answered with an error.
+
+  // Strategy: Dispatch incoming request to either an
+  //   error responder module, or to the cache,
+  //   depending on ctrl_calib_complete. If one module
+  //   asserts d_valid, forward that response. If both
+  //   assert d_valid at the same time, priority is
+  //   given to the cache's response, as a such
+  //   contention can only occur if calibration is
+  //   turned off immediately after a request to the
+  //   cache has been made, missing in the cache but
+  //   hitting in the prefetch buffer. Simultaneous
+  //   assertion of both d_valid signals should be
+  //   generally nearly impossible.
+
+  tlul_err_resp ddr_err_i (
+    .clk_i,
+    .rst_ni,
+    .tl_h_i(err_resp_req),
+    .tl_h_o(err_resp_rsp)
+  );
+
+  always_comb begin
+    tl_o = err_resp_rsp;
+
+    if (cache_rsp.d_valid) begin
+      tl_o = cache_rsp;
+      err_resp_req.d_ready = '0;
+    end
+
+    cache_req = tl_i;
+    err_resp_req = tl_i;
+
+    if (ctrl_calib_complete) begin
+      err_resp_req.a_valid = '0;
+    end else begin
+      cache_req.a_valid = '0;
+      tl_o.d_error = '1;
+    end
+
+    /* a_ready must come from whichever module is actually going to accept the
+     * request, not from whichever one happens to be answering this cycle.
+     *
+     * Taking it from err_resp_rsp above is wrong once calibration completes:
+     * tlul_err_resp holds a_ready high whenever it is idle, but its a_valid is
+     * forced to zero here, so it never takes anything. A request issued while
+     * the cache is not ready was therefore handshaked away by the bus and
+     * accepted by nobody, and no response for it can ever exist. Measured on
+     * hardware as 30 transactions outstanding on this port and saturated,
+     * with the CPU wedged on a bus access it can never retire. */
+    tl_o.a_ready = ctrl_calib_complete ? cache_rsp.a_ready : err_resp_rsp.a_ready;
+  end
+
+  /* Prefetcher */
+
+  /* Prefetcher, bypassable.
+   *
+   * rvlab_ddr_prefetch returns the wrong line when two regions alias in the
+   * direct-mapped cache: src/tb/rvlab_ddr_alias_tb.sv walks the blob at
+   * 0x80000000 against the arena at 0x82000000, which collide in every set,
+   * and 65 of 256 reads come back holding the alias partner's data, a
+   * different set's data, or zeros. Bypassing the prefetcher makes the same
+   * test pass 256/256, so the cache is not at fault.
+   *
+   * On hardware this is why tensors that demonstrably exist in the blob --
+   * verified byte for byte in DDR3 over JTAG -- are reported "not found":
+   * the directory scan reads a line belonging to the accelerator's arena.
+   *
+   * Bypassing costs read bandwidth. Correctness first; the prefetcher needs
+   * repairing before it is switched back on. */
+  localparam bit USE_PREFETCH = 1'b0;
+
+  if (USE_PREFETCH) begin : gen_prefetch
+    rvlab_ddr_prefetch prefetcher_i (
+      .clk_i,
+      .rst_ni,
+
+      .fe_req_i(llc_req),
+      .fe_rsp_o(llc_rsp),
+
+      .be_req_o(prefetch_req),
+      .be_rsp_i(prefetch_rsp)
+    );
+  end else begin : gen_no_prefetch
+    assign prefetch_req = llc_req;
+    assign llc_rsp      = prefetch_rsp;
+  end
+
+`ifdef RVLAB_DDR_BEHAVIOURAL
+  /* Behavioural back end (simulation only).
+   *
+   * Everything below the prefetcher -- CDC FIFO, block manager, DDR3
+   * controller and PHY -- is replaced by ddr3_blk_model, which speaks the same
+   * rvlab_ddr_pkg block protocol. The cache and prefetcher, the parts under
+   * investigation, are the real RTL and are untouched.
+   *
+   * This exists because a full DDR3 simulation is not merely slow but the
+   * wrong shape of slow: ddr3_controller.v waits out 200 us of power-on reset
+   * and 500 us of CKE-low before the first command, then calibrates, all in a
+   * 3 ns clock domain through SERDES primitives against a 2937-line JEDEC
+   * timing model. Shrinking the part does not help -- the cost is per-edge and
+   * per-microsecond, not per-byte. Removing the stack entirely does, and
+   * leaves only the 50 MHz domain.
+   *
+   * SIZE_BLOCKS must cover the whole arena, which runs from 0x82000000 to
+   * 0x86000000 -- 96 MB above the blob's base. blk_index truncates to IDXW
+   * bits, so a smaller memory aliases the top of the arena onto the blob and
+   * corrupts the very thing being debugged. 2**21 (64 MB) was too small and
+   * did exactly that; the comment above it claimed otherwise.
+   */
+  // Say which back end is in the path. Getting this wrong is otherwise
+  // invisible until the run has burned an hour going nowhere.
+  initial $display("rvlab_tlul_ddr: BEHAVIOURAL DDR3 back end (ddr3_blk_model)");
+
+  ddr3_blk_model #(
+    .SIZE_BLOCKS(2**22),        // 128 MB: blob at +0, arena +32..+96 MB
+    .DEPTH      (16),           // matches BLKMGR_REQBUF_SIZE
+    .MIN_LAT    (6),
+    .MAX_LAT    (40)
+  ) ddr_behavioural_i (
+    .clk_i (clk_i),
+    .rst_ni(rst_ni),
+    .req_i (prefetch_req),
+    .rsp_o (prefetch_rsp)
+  );
+
+  logic ddr3_self_refresh;
+  logic ddr3_calib_complete;
+  logic [ 4:0] ddr3_calib_status;
+
+  assign ddr3_calib_complete = 1'b1;   // nothing to calibrate
+  assign ddr3_calib_status   = 5'd0;
+
+  // The pins go nowhere in this configuration.
+  assign ddr3_ck_p    = '0;
+  assign ddr3_ck_n    = '0;
+  assign ddr3_reset_n = '0;
+  assign ddr3_cke     = '0;
+  assign ddr3_ras_n   = '0;
+  assign ddr3_cas_n   = '0;
+  assign ddr3_we_n    = '0;
+  assign ddr3_addr    = '0;
+  assign ddr3_ba      = '0;
+  assign ddr3_dm      = '0;
+  assign ddr3_odt     = '0;
+
+  // Unused in this configuration, but still read by the blkmgr wiring above.
+  logic unused_ddr_beh;
+  assign unused_ddr_beh = ^{blockmgr_req, blockmgr_rsp, ddr3if_stall,
+                            ddr3if_ack, ddr3if_rdata, ddr3if_rsp_aux,
+                            ddr3_self_refresh};
+
+`else
+  initial $display("rvlab_tlul_ddr: REAL DDR3 controller and PHY in the path");
+
+  /* CDC FIFO */
+
+  rvlab_ddr_cdc_fifo cdc_fifo_i (
+    .clk_h_i (clk_i),
+    .rst_h_ni(rst_ni),
+    .clk_d_i (clk_ctrl),
+    .rst_d_ni(ddr_rstn),
+
+    .wtl_h_i (prefetch_req),
+    .wtl_h_o (prefetch_rsp),
+    .wtl_d_o (blockmgr_req),
+    .wtl_d_i (blockmgr_rsp)
+  );
+
+  /* Block Manager */
+
+  rvlab_ddr_blkmgr #(
+    .REQBUF_SIZE(BLKMGR_REQBUF_SIZE)
+  ) blkmgr_i (
+    .clk_i        (clk_ctrl),
+    .rst_ni       (ddr_rstn),
+
+    .req_i        (blockmgr_req),
+    .rsp_o        (blockmgr_rsp),
+
+    .wb_stb_o     (ddr3if_stb),
+    .wb_we_o      (ddr3if_we),
+    .wb_blk_addr_o(ddr3if_blk_addr),
+    .wb_wdata_o   (ddr3if_wdata),
+    .wb_wmask_o   (ddr3if_wmask),
+    .wb_aux_o     (ddr3if_req_aux),
+    .wb_stall_i   (ddr3if_stall),
+    .wb_ack_i     (ddr3if_ack),
+    .wb_rdata_i   (ddr3if_rdata),
+    .wb_aux_i     (ddr3if_rsp_aux)
+  );
+
+  logic ddr3_self_refresh;
+  logic ddr3_calib_complete;
+
+  logic [31:0] ddr3_debug_out;
+  logic [ 4:0] ddr3_calib_status;
+  assign ddr3_calib_status = ddr3_debug_out[4:0];
+
+  /* DDR3 Controller */
+  /*
+   * Note on parameter settings: The DDR3 used is assumed to be part MT41K256M16HA-187E. The Nexys Video manual
+   *     explicitly states that compatibility with this part can be assumed for our board:
+   *     https://digilent.com/reference/programmable-logic/nexys-video/reference-manual (20 Jan 2026)
+   *     Configuration options have been extracted from:
+   *     https://www.datasheets360.com/pdf/7219336740294538527 (20 Jan 2026)
+  */
+  ddr3_top #(
+    .CONTROLLER_CLK_PERIOD(10_000), //ps, clock period of the controller interface
+    .DDR3_CLK_PERIOD(2_500), //ps, clock period of the DDR3 RAM device (must be 1/4 of the CONTROLLER_CLK_PERIOD) 
+    .ROW_BITS(15), //width of row address
+    .COL_BITS(10), //width of column address
+    .BA_BITS(3), //width of bank address
+    .BYTE_LANES(2), //number of byte lanes of DDR3 RAM
+    .AUX_WIDTH(AUXW), //width of aux line (must be >= 4)
+  `ifndef SYNTHESIS
+    .MICRON_SIM(1), //enable faster simulation for micron ddr3 model (shorten POWER_ON_RESET_HIGH and INITIAL_CKE_LOW)
+  `endif
+    .ODELAY_SUPPORTED(0), //set to 1 if ODELAYE2 is supported
+    .SECOND_WISHBONE(0), //set to 1 if 2nd wishbone for debugging is needed 
+    .ECC_ENABLE(0), // set to 1 or 2 to add ECC (1 = Side-band ECC per burst, 2 = Side-band ECC per 8 bursts , 3 = Inline ECC ) 
+    .WB_ERROR(0), // set to 1 to support Wishbone error (asserts at ECC double bit error)
+    .BIST_MODE(0) // skip initial test for faster startup
+  ) ddr_i (
+    //clock and reset
+    .i_controller_clk(clk_ctrl),
+    .i_ddr3_clk(clk_fast), //i_controller_clk has period of CONTROLLER_CLK_PERIOD, i_ddr3_clk has period of DDR3_CLK_PERIOD
+    .i_ref_clk(clk_ref), // usually set to 200 MHz
+    .i_ddr3_clk_90(clk_fast90), //90 degree phase shifted version i_ddr3_clk (required only when ODELAY_SUPPORTED is zero)
+    .i_rst_n(ddr_rstn),
+    //
+    // Wishbone inputs
+    .i_wb_cyc(1), //bus cycle active (1 = normal operation, 0 = all ongoing transaction are to be cancelled)
+    .i_wb_stb(ddr3if_stb), //request a transfer
+    .i_wb_we(ddr3if_we), //write-enable (1 = write, 0 = read)
+    .i_wb_addr(ddr3if_blk_addr), //burst-addressable {row,bank,col} 
+    .i_wb_data(ddr3if_wdata), //write data, for a 4:1 controller data width is 8 times the number of pins on the device
+    .i_wb_sel(ddr3if_wmask), //byte strobe for write (1 = write the byte)
+    .i_aux(ddr3if_req_aux), //for AXI-interface compatibility (given upon strobe)
+    // Wishbone outputs
+    .o_wb_stall(ddr3if_stall), //1 = busy, cannot accept requests
+    .o_wb_ack(ddr3if_ack), //1 = read/write request has completed
+    .o_wb_err(), //1 = Error due to ECC double bit error (fixed to 0 if WB_ERROR = 0)
+    .o_wb_data(ddr3if_rdata), //read data, for a 4:1 controller data width is 8 times the number of pins on the device
+    .o_aux(ddr3if_rsp_aux),
+    //
+    // Wishbone 2 (PHY) inputs
+    .i_wb2_cyc(0), //bus cycle active (1 = normal operation, 0 = all ongoing transaction are to be cancelled)
+    .i_wb2_stb(0), //request a transfer
+    .i_wb2_we(0), //write-enable (1 = write, 0 = read)
+    .i_wb2_addr(0), //burst-addressable {row,bank,col} 
+    .i_wb2_data(0), //write data, for a 4:1 controller data width is 8 times the number of pins on the device
+    .i_wb2_sel(0), //byte strobe for write (1 = write the byte)
+    // Wishbone 2 (Controller) outputs
+    .o_wb2_stall(), //1 = busy, cannot accept requests
+    .o_wb2_ack(), //1 = read/write request has completed
+    .o_wb2_data(), //read data, for a 4:1 controller data width is 8 times the number of pins on the device
+    //
+    // DDR3 I/O Interface
+    .o_ddr3_clk_p(ddr3_ck_p), 
+    .o_ddr3_clk_n(ddr3_ck_n),
+    .o_ddr3_reset_n(ddr3_reset_n),
+    .o_ddr3_cke(ddr3_cke), 
+    .o_ddr3_cs_n(), // width = number of DDR3 ranks
+    .o_ddr3_ras_n(ddr3_ras_n), 
+    .o_ddr3_cas_n(ddr3_cas_n), 
+    .o_ddr3_we_n(ddr3_we_n), 
+    .o_ddr3_addr(ddr3_addr), // width = ROW_BITS
+    .o_ddr3_ba_addr(ddr3_ba), // width = BA_BITS
+    .io_ddr3_dq(ddr3_dq), // width = BYTE_LANES*8
+    .io_ddr3_dqs(ddr3_dqs_p), // width = BYTE_LANES
+    .io_ddr3_dqs_n(ddr3_dqs_n), // width = BYTE_LANES
+    .o_ddr3_dm(ddr3_dm), // width = BYTE_LANES
+    .o_ddr3_odt(ddr3_odt),
+    // CSR interface
+    .o_debug1(ddr3_debug_out),
+    .o_calib_complete(ddr3_calib_complete),
+    .i_user_self_refresh(ddr3_self_refresh),
+    // UART
+    .uart_tx()
+  );
+
+`endif
+
+  assign ctrl_ddr_present = '1;
+
+  //////////////
+  // CTRL CDC //
+  //////////////
+
+  /* CTRL clock -> SYS clock domain */
+
+  prim_flop_2sync #(
+    .Width(1)
+  ) sync_calib_complete_i (
+    .clk_i,
+    .rst_ni,
+    .d     (ddr3_calib_complete),
+    .q     (ctrl_calib_complete)
+  );
+
+  prim_flop_2sync #(
+    .Width(5)
+  ) sync_calib_status_i (
+    .clk_i,
+    .rst_ni,
+    .d     (ddr3_calib_status),
+    .q     (ctrl_calib_status)
+  );
+
+  /* SYS clock -> CTRL clock domain */
+
+  prim_flop_2sync #(
+    .Width(1)
+  ) sync_self_refresh_i (
+    .clk_i (clk_ctrl),
+    .rst_ni(ddr_rstn),
+    .d     (ctrl_ddr_self_refresh),
+    .q     (ddr3_self_refresh)
+  );
+
+  prim_flop_2sync #(
+    .Width(1)
+  ) sync_ddr_reset_i (
+    .clk_i (clk_ctrl),
+    .rst_ni(ddr_locked),
+    .d     (ctrl_ddr_rst_n),
+    .q     (ddr_rstn)
+  );
+
+
+`else
+
+  // Make sure all output signals are somehow valid, in case someone tries to
+  // build a bitstream of the design without DDR.
+
+  assign ddr3_addr    = '0;
+  assign ddr3_ba      = '0;
+  assign ddr3_ras_n   = '1;
+  assign ddr3_cas_n   = '1;
+  assign ddr3_we_n    = '1;
+  assign ddr3_reset_n = '0;
+
+  assign ddr3_ck_p    = '1;
+  assign ddr3_ck_n    = '0;
+  assign ddr3_cke     = '0;
+
+  assign ddr3_dm      = '0;
+
+  assign ctrl_ddr_present = '0;
+  assign ctrl_calib_complete = '0;
+  assign ctrl_calib_status = '0;
+
+  tlul_err_resp ddr_err_i (
+    .clk_i,
+    .rst_ni,
+    .tl_h_i(tl_i),
+    .tl_h_o(tl_o)
+  );
+
+`endif
+
+endmodule

@@ -348,7 +348,10 @@ either device family.
   transactions with `SLVERR` so an access faults instead of hanging the
   fabric. Adding DDR3 means generating a MIG 7-series IP and replacing the
   tie-offs (`rvlab/src/rtl/ddr3` and `rvlab/src/design/xdc/rvlab_ddr.xdc` are
-  a useful reference).
+  a useful reference). Start from `rtl/ddr3/`, not the rvlab clone: rvlab's
+  DDR3 path has three defects that wedge the CPU or lose writes, and that
+  directory holds the fixed files, the patches, and a stalled-transaction
+  watchdog. See `rtl/ddr3/README.md` and `doc/bringup/`.
 * **No camera/ISP.** The DVP inputs are tied to zero; the ISP clock is still
   generated so `coralnpu_soc` keeps its normal structure.
 * **The design does not currently fit.** Measured, not predicted: the default
