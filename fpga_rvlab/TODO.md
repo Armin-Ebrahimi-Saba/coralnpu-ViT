@@ -120,6 +120,28 @@ The `clk_main` hold margin of +0.008 ns is worth remembering here: hold
 failures are not fixable by slowing the clock, so if the board misbehaves in a
 way that does not track frequency, suspect hold before logic.
 
+Two bus defects were found by applying `doc/bringup/LESSONS.md` to this tree
+before bring-up — both the same shape as the DDR3 cache defect that cost the
+ViT project weeks, both invisible to any test that drives one request and
+waits, and both fixed with a test that failed first:
+
+* `TlulToSram` checked `d_q.enq.ready` at issue but not the response already
+  in the SRAM pipeline. With `d.ready` low and `a.valid` held, the third
+  back-to-back request's data was dropped and every later response carried
+  the previous request's source. Fixed by crediting the in-flight response
+  and deepening `d_q` to 3 so a ready host still gets one issue per cycle.
+* `TlulErrorResponder` pulsed `d.valid` for one cycle regardless of `d.ready`.
+  An access to an unmapped address on a busy bus did not fault; it hung. Now
+  holds the response until taken.
+
+The generated `RvvCoreWrapper` also announces `VLEN`/`N`/`NUM_DP_UOP`/`ZVE32F`
+on the first line of every simulation log and `$fatal`s if the Chisel
+`rvvVlen` and the SystemVerilog `` `VLEN `` disagree, which was previously a
+silent truncation across the LSU interface.
+
+A stalled-transaction watchdog (`rtl/ddr3/student_tl_watch.sv`) on the SRAM
+port would be the cheap next instrument if bring-up hangs without UART output.
+
 ### 1. ~~`clk_main` is capped near 24 MHz~~ — now capped at 19.69 MHz, run at 18 MHz
 
 **The cause has changed.** Option 2 of item 2 was applied and the `minstret`

@@ -289,6 +289,30 @@ object GenerateCoreShimSource {
     coreInstantiation += "  logic [3:0] rd_valid_rob2rt_o;\n"
     coreInstantiation += "  RVVInstruction trap_data;\n"
 
+    // Make the configuration announce itself. The wrapper's wires are sized
+    // from the Chisel rvvVlen and RvvCore's ports from the SystemVerilog
+    // `VLEN define; nothing ties the two together, and a mismatch truncates or
+    // zero-extends across the LSU interface without a single error. Print
+    // what was built on the first line of every simulation log, and refuse to
+    // run when the two disagree.
+    coreInstantiation += """`ifndef SYNTHESIS
+        |`ifdef ZVE32F_ON
+        |  localparam bit Zve32fBuilt = 1'b1;
+        |`else
+        |  localparam bit Zve32fBuilt = 1'b0;
+        |`endif
+        |  initial begin
+        |    $display("RvvCoreWrapper: VLEN=%0d N=%0d NUM_DP_UOP=%0d ZVE32F=%0d",
+        |             `VLEN, GENN, `NUM_DP_UOP, Zve32fBuilt);
+        |    if (`VLEN != GENVLEN)
+        |      $fatal(1, "RvvCoreWrapper: Chisel rvvVlen=%0d but `VLEN=%0d -- fix rvv_backend_define.svh or Parameters.scala",
+        |             GENVLEN, `VLEN);
+        |  end
+        |`endif
+        |""".stripMargin
+      .replaceAll("GENVLEN", vlen.toString)
+      .replaceAll("GENN", instructionLanes.toString)
+
     coreInstantiation += """  RvvCore#(.N (GENN)) core(
         |      .clk(clk),
         |      .rstn(rstn),
