@@ -113,4 +113,104 @@ class TlulToSramTest extends AnyFreeSpec with ChiselSim with TLULTestUtils {
       assert(dut.io.tl.d.valid.peek().litValue == 0)
     }
   }
+
+  // The test above drives one request and waits. A CPU does not: it presents
+  // the next request the cycle the previous one is accepted, so several can be
+  // in the pipeline while the D channel is stalled. Every accepted request
+  // must still get exactly one response, in order, with its own source.
+  "TlulToSram should not lose responses when pipelined requests meet a stalled D channel" in {
+    simulate(new Module {
+      val io = IO(new Bundle {
+        val tl = Flipped(new OpenTitanTileLink.Host2Device(tlul_p))
+      })
+      val dut = Module(new TlulToSram(p, 10))
+      io.tl <> dut.io.tl
+
+      // Mock SRAM: registered, rvalid is a one-cycle pulse, rdata echoes the
+      // address so a response can be matched to its request.
+      val rvalid = RegInit(false.B)
+      val rdata  = RegInit(0.U(128.W))
+      dut.io.sram.rvalid := rvalid
+      dut.io.sram.rdata  := rdata
+      rvalid             := dut.io.sram.enable
+      rdata              := dut.io.sram.addr
+    }) { dut =>
+      dut.reset.poke(true.B)
+      dut.clock.step()
+      dut.reset.poke(false.B)
+
+      dut.io.tl.d.ready.poke(false.B)
+      dut.io.tl.a.bits.opcode.poke(TLULOpcodesA.Get.asUInt)
+      dut.io.tl.a.bits.size.poke(4.U)
+
+      // Keep a.valid high and let the adapter take as many as it will.
+      var accepted = 0
+      val maxRequests = 8
+      var idle = 0
+      dut.io.tl.a.valid.poke(true.B)
+      while (accepted < maxRequests && idle < 8) {
+        dut.io.tl.a.bits.source.poke(accepted.U)
+        dut.io.tl.a.bits.address.poke((accepted * 16).U)
+        if (dut.io.tl.a.ready.peek().litValue == 1) {
+          accepted += 1
+          idle = 0
+        } else {
+          idle += 1
+        }
+        dut.clock.step()
+      }
+      dut.io.tl.a.valid.poke(false.B)
+      assert(accepted >= 2, s"expected the adapter to pipeline, accepted only $accepted")
+
+      // Let anything in flight land, then drain and check.
+      dut.clock.step(4)
+      dut.io.tl.d.ready.poke(true.B)
+      var received = 0
+      var wait = 0
+      while (received < accepted && wait < 32) {
+        if (dut.io.tl.d.valid.peek().litValue == 1) {
+          val src  = dut.io.tl.d.bits.source.peek().litValue
+          val data = dut.io.tl.d.bits.data.peek().litValue
+          assert(src == received, s"response $received carries source $src")
+          assert(data == received, s"response $received carries word address $data (source $src)")
+          received += 1
+          wait = 0
+        } else {
+          wait += 1
+        }
+        dut.clock.step()
+      }
+      assert(received == accepted, s"accepted $accepted requests, got $received responses")
+    }
+  }
+
+  "TlulToSram should accept a request every cycle from a host that is always ready" in {
+    simulate(new Module {
+      val io = IO(new Bundle {
+        val tl = Flipped(new OpenTitanTileLink.Host2Device(tlul_p))
+      })
+      val dut = Module(new TlulToSram(p, 10))
+      io.tl <> dut.io.tl
+      val rvalid = RegInit(false.B)
+      dut.io.sram.rvalid := rvalid
+      dut.io.sram.rdata  := 0.U
+      rvalid             := dut.io.sram.enable
+    }) { dut =>
+      dut.reset.poke(true.B)
+      dut.clock.step()
+      dut.reset.poke(false.B)
+
+      dut.io.tl.d.ready.poke(true.B)
+      dut.io.tl.a.valid.poke(true.B)
+      dut.io.tl.a.bits.opcode.poke(TLULOpcodesA.Get.asUInt)
+      dut.io.tl.a.bits.size.poke(4.U)
+
+      // After the pipeline fills, a.ready must never drop.
+      dut.clock.step(4)
+      for (i <- 0 until 16) {
+        assert(dut.io.tl.a.ready.peek().litValue == 1, s"a.ready dropped on cycle $i of a ready host")
+        dut.clock.step()
+      }
+    }
+  }
 }

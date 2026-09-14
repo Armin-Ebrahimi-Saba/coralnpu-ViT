@@ -37,7 +37,10 @@ class TlulToSram(p: Parameters, sramAddressWidth: Int) extends Module {
 
   // Explicit Queues for A and D Channels to decouple bus and memory latency
   val a_q = Module(new Queue(chiselTypeOf(io.tl.a.bits), 2))
-  val d_q = Module(new Queue(chiselTypeOf(io.tl.d.bits), 2))
+  // Three, not two: one slot is always spoken for by the request in the SRAM
+  // pipeline (see can_issue). With two the credit check stalls every third
+  // cycle against a host that is ready; with three it issues every cycle.
+  val d_q = Module(new Queue(chiselTypeOf(io.tl.d.bits), 3))
 
   io.tl.a <> a_q.io.enq
   io.tl.d <> d_q.io.deq
@@ -57,7 +60,19 @@ class TlulToSram(p: Parameters, sramAddressWidth: Int) extends Module {
   // Internal Request Logic
   // Only issue a request to SRAM if we have a pending TL-UL request AND
   // space to store its metadata and eventual response.
-  val can_issue = a_q.io.deq.valid && d_q.io.enq.ready && metadata_q.io.enq.ready
+  //
+  // The response slot has to be reserved at issue, not checked at return.
+  // rvalid is a one-cycle pulse and rdata goes with it, so a response that
+  // finds d_q full is gone. d_q.enq.ready only sees what is queued now; a
+  // request issued the previous cycle is still in the SRAM pipeline and will
+  // land this cycle. With d.ready low and a.valid held high -- what any
+  // pipelined host does -- the third back-to-back request was issued into
+  // the slot the second one was about to fill, its data was lost, and the
+  // metadata queue then sat one entry ahead of the responses for good: every
+  // later response carried the previous request's source.
+  val in_flight = RegNext(io.sram.enable, false.B)
+  val room      = (d_q.io.count +& in_flight) < d_q.entries.U
+  val can_issue = a_q.io.deq.valid && room && metadata_q.io.enq.ready
   a_q.io.deq.ready := can_issue
 
   io.sram.enable := can_issue
