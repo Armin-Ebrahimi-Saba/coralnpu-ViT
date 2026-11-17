@@ -288,18 +288,30 @@ configuration deserves a full `bitstream` run before being called a fit.
 
 ## What it took to support this board
 
-Everything required to build for this board is **new and confined to this
-directory** — no existing file under `//fpga`, `//hdl` or `//rules` had to be
-modified. That was a deliberate constraint: the Nexus target and the Verilator
-simulation must keep building exactly as before, and a board port that edits
-shared RTL tends to break the other board silently.
+The board-specific files are **new and confined to this directory**. Fitting
+the vector unit on this device and closing timing still needed changes to
+shared RTL under `//hdl` and `//fpga`. Several of them apply to the Nexus target
+and the Verilator simulation too, notably the VLEN, the dispatch width, the
+ISP removal and `REDUCE_LMUL`.
+
+| Change | Files | Commit |
+| --- | --- | --- |
+| RVV VLEN 128 → 64 (a global constant) and backend shrunk to DISPATCH2: 4 VRF read ports instead of 6, 2 uops/cycle instead of 3, half-depth ALU/MUL/FMA reservation stations | `hdl/chisel/src/coralnpu/BUILD`, `fpga/BUILD`, `fpga/chip_nexus.core`, `fpga/coralnpu_soc.core` | `093922fa` |
+| ISP made optional and removed: no ISP ports, AXI bridges or `isp_axi_clk` domain | `CrossbarConfig.scala`, `SoCChiselConfig.scala`, `CoralNPUChiselSubsystem.scala`, `fpga/rtl/coralnpu_soc.sv` | `64d80118` |
+| RVV builds without vector float (Zve32f off on this board); FP-only backend modules wrapped in `` `ifdef ZVE32F_ON `` | `RvvCore.scala`, `SCore.scala`, `hdl/verilog/rvv/design/RvvCore.sv`, five `rvv_backend_f*`/`sqrt7` files | `e8df78fd`, `43a01f3c`, `df58e2be` |
+| VLEN-dependent bugs exposed by VLEN=64: unit-stride LSU address step hardcoded to 16; `vl` CSR one bit too narrow | `Lsu.scala`, `Csr.scala` | `7277c376` |
+| Timing: `minstret` count registered before its adder; `REDUCE_LMUL=0` | `Csr.scala`, `RvvCore.sv` | `6adc0510` |
+| Area: dequeue view of `CircularBufferMulti` indexed instead of rotated | `CircularBufferMulti.scala` | `7c17cd68` |
+| 7-series: RVV `mul8` cell mapped to DSP48; BUFGCE `SIM_DEVICE` chosen by `FPGA_XILINX_7SERIES` | `rvv_backend_mul_unit_mul8.sv`, `hdl/verilog/ClockGate.sv` | `dfc39ba0`, `99115f13` |
+| Bus fixes: response slot reserved at issue (queue 3 deep); error responder holds its response until accepted | `TlulToSram.scala`, `TlulSocket1N.scala` | `66586c06`, `285b9a0c` |
+| Generated `RvvCoreWrapper` prints its configuration and `$fatal`s on a VLEN mismatch | `RvvCore.scala` | `deb1857c` |
 
 Files written from scratch, in the order they matter:
 
 | File | Why it was needed |
 | --- | --- |
 | `rtl/chip_rvlab.sv` | A board top level had to exist. `chip_nexus.sv` is unusable here: it takes a differential clock, instantiates `STARTUPE3` and a DDR4 MIG, and exposes camera pins this board does not have. |
-| `rtl/clkgen_rvlab.sv` | `clkgen_xilultrascaleplus.sv` is UltraScale+-only — `IBUFDS` for the differential input, `MMCME2_ADV`, `BUFGCE`. This board has a single-ended 100 MHz oscillator and a 7-series device, so it needs `BUFG` + `MMCME2_BASE`. Same 1200 MHz VCO and same three output frequencies. |
+| `rtl/clkgen_rvlab.sv` | `clkgen_xilultrascaleplus.sv` is UltraScale+-only — `IBUFDS` for the differential input, `MMCME2_ADV`, `BUFGCE`. This board has a single-ended 100 MHz oscillator and a 7-series device, so it needs `BUFG` + `MMCME2_BASE`. The VCO runs at 900 MHz rather than 1200, so that the 18 MHz main clock (and 90 MHz SPI master clock) divide exactly; see `TODO.md` item 1. |
 | `rtl/ddr_axi_tieoff.sv` | `coralnpu_soc` always exposes two DDR AXI ports. With no MIG on this board they would dangle and the fabric would hang on the first DDR access, so both ports are terminated and return `SLVERR`. |
 | `pins_rvlab.xdc` | Every top-level port needs a package pin and the incoming clocks need constraining. Pins are transcribed from `rvlab/src/design/xdc/rvlab_fpga_top.xdc`. |
 | `chip_rvlab.core` | FuseSoC needs a core file to know the part (`xc7a200tsbg484-1`), the top module, the file list and the parameter values. |
