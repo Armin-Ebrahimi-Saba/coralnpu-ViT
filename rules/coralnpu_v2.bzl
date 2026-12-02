@@ -13,10 +13,12 @@
 # limitations under the License.
 
 load("//rules:linker.bzl", "generate_linker_script")
+load("//rules:uvm_denylist.bzl", "DENYLIST", "TIMEOUT_MAP", "is_uvm_denylisted")
 
 """Rules to build CoralNPU SW objects"""
 
 load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cc_toolchain")
+load("//rules:verilator.bzl", "verilator_batch_uvm_test")
 
 CORALNPU_V2_PLATFORM = "//platforms:coralnpu_v2"
 CORALNPU_V2_SEMIHOSTING_PLATFORM = "//platforms:coralnpu_v2_semihosting"
@@ -75,8 +77,6 @@ def _coralnpu_v2_binary_impl(ctx):
         containing the output ELF and BIN.
     """
     cc_toolchain = find_cc_toolchain(ctx)
-    if type(cc_toolchain) != 'CcToolchainInfo':
-        cc_toolchain = cc_toolchain.cc
     feature_configuration = cc_common.configure_features(
         ctx = ctx,
         cc_toolchain = cc_toolchain,
@@ -266,7 +266,7 @@ def coralnpu_v2_binary(
     else:
         deps.append("//toolchain/crt")
 
-# See cache_size_param/hw/coralnpu/toolchain/BUILD.bazel for default linker script.
+    # See cache_size_param/hw/coralnpu/toolchain/BUILD.bazel for default linker script.
     if linker_script == None:
         _DEFAULT_ITCM_SIZE_KBYTES = 8
         _DEFAULT_DTCM_SIZE_KBYTES = 32
@@ -281,7 +281,12 @@ def coralnpu_v2_binary(
            heap_size != _DEFAULT_HEAP_SIZE or \
            heap_location != _DEFAULT_HEAP_LOCATION:
             linker_script_suffix = "_ITCM%dKB_DTCM%dKB_STACK%d_HEAP%s%s" % (
-                itcm_size_kbytes, dtcm_size_kbytes, stack_size_bytes, heap_size, heap_location)
+                itcm_size_kbytes,
+                dtcm_size_kbytes,
+                stack_size_bytes,
+                heap_size,
+                heap_location,
+            )
 
         linker_script_name = name + linker_script_suffix + "_linker_script"
         linker_script_output_file = name + linker_script_suffix + ".ld"
@@ -330,3 +335,71 @@ def coralnpu_v2_binary(
         output_group = "bin_file",
         tags = tags,
     )
+
+def _get_canonical_name(target_name):
+    """Gets full canonical target name for rule.
+
+       Example: registers in tests/cocotb package returns "//tests/cocotb:registers"
+    """
+    return "//{}:{}".format(native.package_name(), target_name)
+
+def _is_uvm_test_target(rule):
+    """Predicate for UVM regression test material."""
+
+    # Handle coralnpu_v2_binary binary targets
+    if not rule["kind"] == "_coralnpu_v2_binary":
+        return False
+    if not rule.get("linker_script", "") == ":{}.ld".format(rule["name"]):
+        return False
+    canonical_label = _get_canonical_name(rule["name"])
+    if is_uvm_denylisted(canonical_label):
+        return False
+    return True
+
+def collect_coralnpu_elfs(tags = []):
+    """Generates Verilator UVM regression tests for all `coralnpu_v2_binary` output binaries.
+
+    Only includes targets that use the default (per-target) linker script, matching
+    the filter applied by utils/run_uvm_regression.py get_targets().
+
+    Args:
+      tags: build tags.
+    """
+    for rule in native.existing_rules().values():
+        if _is_uvm_test_target(rule):
+            elf = "{}.elf".format(rule["name"]) if not rule["name"].endswith(".elf") else rule["name"]
+            label_name = rule["name"]
+            canonical_label = _get_canonical_name(rule["name"])
+            verilator_batch_uvm_test(
+                name = "verilator_uvm_regression_{}".format(label_name),
+                model = "//tests/uvm:uvm_sim_verilator",
+                coralnpu_tests = [elf],
+                timeouts = [TIMEOUT_MAP.get(canonical_label, 100000)],
+                labels = [canonical_label],
+                run_spike = "//rules:uvm_run_spike_cosim",
+                tags = tags + ["verilator-uvm-regression", "verilator-uvm-regression-coralnpu-tests"],
+            )
+
+def collect_coralnpu_riscv_tests(binaries = [], tags = []):
+    """Generates Verilator UVM regression tests for all binaries in the list.
+
+    Used specifically for third_party/riscv-tests.
+    All tests are tagged for regression execution.
+
+    Args:
+      binaries: List of binaries to test
+      tags: build tags.
+    """
+    for elf in set(binaries):
+        label_name = elf[:-len(".elf")] if elf.endswith(".elf") else elf
+        canonical_label = _get_canonical_name(label_name)
+        if not is_uvm_denylisted(canonical_label):
+            verilator_batch_uvm_test(
+                name = "verilator_uvm_regression_riscv_tests_{}".format(label_name),
+                model = "//tests/uvm:uvm_sim_verilator",
+                coralnpu_tests = [":{}".format(elf)],
+                timeouts = [TIMEOUT_MAP.get(canonical_label, 100000)],
+                labels = [canonical_label],
+                run_spike = "//rules:uvm_run_spike_cosim",
+                tags = tags + ["verilator-uvm-regression", "verilator-uvm-regression-riscv-tests"],
+            )

@@ -16,37 +16,23 @@
 
 #include <cstdint>
 
-constexpr size_t kLhsRows = 16;
-constexpr size_t kRhsCols = 16;
-constexpr size_t kInner = 48;
-
-float lhs_input[kLhsRows * kInner]
-    __attribute__((section(".data"), used, retain))
-    __attribute__((aligned(16)));
-float rhs_input[kInner * kRhsCols]
-    __attribute__((section(".data"), used, retain))
-    __attribute__((aligned(16)));
-float result_output[kLhsRows * kRhsCols]
-    __attribute__((section(".data"), used, retain))
-    __attribute__((aligned(16)));
-
 // LHS is row-major, RHS is col-major.
-void MatMulF(size_t lhs_rows, size_t inner, size_t rhs_cols, const float* lhs,
-             const float* rhs, float* result) {
+extern "C" void MatMulF(size_t lhs_rows, size_t inner, size_t rhs_cols, const float *lhs,
+                        const float *rhs, float *result) {
   size_t vlmax = __riscv_vsetvlmax_e32m1();
 
   for (size_t r = 0; r < lhs_rows; r += 4) {
     for (size_t c = 0; c < rhs_cols; c += 4) {
-      const float* lhs_data_0 = lhs + (r * inner);
-      const float* lhs_data_1 = lhs + ((r + 1) * inner);
-      const float* lhs_data_2 = lhs + ((r + 2) * inner);
-      const float* lhs_data_3 = lhs + ((r + 3) * inner);
-      const float* rhs_data_0 = rhs + (c * inner);
-      const float* rhs_data_1 = rhs + ((c + 1) * inner);
-      const float* rhs_data_2 = rhs + ((c + 2) * inner);
-      const float* rhs_data_3 = rhs + ((c + 3) * inner);
+      const float *lhs_data_0 = lhs + (r * inner);
+      const float *lhs_data_1 = lhs + ((r + 1) * inner);
+      const float *lhs_data_2 = lhs + ((r + 2) * inner);
+      const float *lhs_data_3 = lhs + ((r + 3) * inner);
+      const float *rhs_data_0 = rhs + (c * inner);
+      const float *rhs_data_1 = rhs + ((c + 1) * inner);
+      const float *rhs_data_2 = rhs + ((c + 2) * inner);
+      const float *rhs_data_3 = rhs + ((c + 3) * inner);
 
-      vfloat32m1_t vzero = __riscv_vfmv_v_f_f32m1(0.0f, 1);
+      vfloat32m1_t vzero   = __riscv_vfmv_v_f_f32m1(0.0f, 1);
       vfloat32m1_t vacc_00 = __riscv_vfmv_v_f_f32m1(0.0f, vlmax);
       vfloat32m1_t vacc_01 = __riscv_vfmv_v_f_f32m1(0.0f, vlmax);
       vfloat32m1_t vacc_02 = __riscv_vfmv_v_f_f32m1(0.0f, vlmax);
@@ -70,7 +56,7 @@ void MatMulF(size_t lhs_rows, size_t inner, size_t rhs_cols, const float* lhs,
       size_t k = inner;
       while (k) {
         // Sub-iteration 1
-        size_t vl = __riscv_vsetvl_e32m1(k);
+        size_t vl           = __riscv_vsetvl_e32m1(k);
         vfloat32m1_t vlhs_0 = __riscv_vle32_v_f32m1(lhs_data_0, vl);
         vfloat32m1_t vlhs_1 = __riscv_vle32_v_f32m1(lhs_data_1, vl);
         vfloat32m1_t vlhs_2 = __riscv_vle32_v_f32m1(lhs_data_2, vl);
@@ -101,14 +87,21 @@ void MatMulF(size_t lhs_rows, size_t inner, size_t rhs_cols, const float* lhs,
         vacc_32 = __riscv_vfmacc_vv_f32m1_tu(vacc_32, vlhs_3, vrhs_2, vl);
         vacc_33 = __riscv_vfmacc_vv_f32m1_tu(vacc_33, vlhs_3, vrhs_3, vl);
 
-        lhs_data_0 += vl; lhs_data_1 += vl; lhs_data_2 += vl; lhs_data_3 += vl;
-        rhs_data_0 += vl; rhs_data_1 += vl; rhs_data_2 += vl; rhs_data_3 += vl;
+        lhs_data_0 += vl;
+        lhs_data_1 += vl;
+        lhs_data_2 += vl;
+        lhs_data_3 += vl;
+        rhs_data_0 += vl;
+        rhs_data_1 += vl;
+        rhs_data_2 += vl;
+        rhs_data_3 += vl;
         k -= vl;
 
-        if (k == 0) break;
+        if (k == 0)
+          break;
 
         // Sub-iteration 2
-        vl = __riscv_vsetvl_e32m1(k);
+        vl     = __riscv_vsetvl_e32m1(k);
         vlhs_0 = __riscv_vle32_v_f32m1(lhs_data_0, vl);
         vlhs_1 = __riscv_vle32_v_f32m1(lhs_data_1, vl);
         vlhs_2 = __riscv_vle32_v_f32m1(lhs_data_2, vl);
@@ -138,14 +131,21 @@ void MatMulF(size_t lhs_rows, size_t inner, size_t rhs_cols, const float* lhs,
         vacc_32 = __riscv_vfmacc_vv_f32m1_tu(vacc_32, vlhs_3, vrhs_2, vl);
         vacc_33 = __riscv_vfmacc_vv_f32m1_tu(vacc_33, vlhs_3, vrhs_3, vl);
 
-        lhs_data_0 += vl; lhs_data_1 += vl; lhs_data_2 += vl; lhs_data_3 += vl;
-        rhs_data_0 += vl; rhs_data_1 += vl; rhs_data_2 += vl; rhs_data_3 += vl;
+        lhs_data_0 += vl;
+        lhs_data_1 += vl;
+        lhs_data_2 += vl;
+        lhs_data_3 += vl;
+        rhs_data_0 += vl;
+        rhs_data_1 += vl;
+        rhs_data_2 += vl;
+        rhs_data_3 += vl;
         k -= vl;
 
-        if (k == 0) break;
+        if (k == 0)
+          break;
 
         // Sub-iteration 3
-        vl = __riscv_vsetvl_e32m1(k);
+        vl     = __riscv_vsetvl_e32m1(k);
         vlhs_0 = __riscv_vle32_v_f32m1(lhs_data_0, vl);
         vlhs_1 = __riscv_vle32_v_f32m1(lhs_data_1, vl);
         vlhs_2 = __riscv_vle32_v_f32m1(lhs_data_2, vl);
@@ -175,14 +175,21 @@ void MatMulF(size_t lhs_rows, size_t inner, size_t rhs_cols, const float* lhs,
         vacc_32 = __riscv_vfmacc_vv_f32m1_tu(vacc_32, vlhs_3, vrhs_2, vl);
         vacc_33 = __riscv_vfmacc_vv_f32m1_tu(vacc_33, vlhs_3, vrhs_3, vl);
 
-        lhs_data_0 += vl; lhs_data_1 += vl; lhs_data_2 += vl; lhs_data_3 += vl;
-        rhs_data_0 += vl; rhs_data_1 += vl; rhs_data_2 += vl; rhs_data_3 += vl;
+        lhs_data_0 += vl;
+        lhs_data_1 += vl;
+        lhs_data_2 += vl;
+        lhs_data_3 += vl;
+        rhs_data_0 += vl;
+        rhs_data_1 += vl;
+        rhs_data_2 += vl;
+        rhs_data_3 += vl;
         k -= vl;
 
-        if (k == 0) break;
+        if (k == 0)
+          break;
 
         // Sub-iteration 4
-        vl = __riscv_vsetvl_e32m1(k);
+        vl     = __riscv_vsetvl_e32m1(k);
         vlhs_0 = __riscv_vle32_v_f32m1(lhs_data_0, vl);
         vlhs_1 = __riscv_vle32_v_f32m1(lhs_data_1, vl);
         vlhs_2 = __riscv_vle32_v_f32m1(lhs_data_2, vl);
@@ -212,8 +219,14 @@ void MatMulF(size_t lhs_rows, size_t inner, size_t rhs_cols, const float* lhs,
         vacc_32 = __riscv_vfmacc_vv_f32m1_tu(vacc_32, vlhs_3, vrhs_2, vl);
         vacc_33 = __riscv_vfmacc_vv_f32m1_tu(vacc_33, vlhs_3, vrhs_3, vl);
 
-        lhs_data_0 += vl; lhs_data_1 += vl; lhs_data_2 += vl; lhs_data_3 += vl;
-        rhs_data_0 += vl; rhs_data_1 += vl; rhs_data_2 += vl; rhs_data_3 += vl;
+        lhs_data_0 += vl;
+        lhs_data_1 += vl;
+        lhs_data_2 += vl;
+        lhs_data_3 += vl;
+        rhs_data_0 += vl;
+        rhs_data_1 += vl;
+        rhs_data_2 += vl;
+        rhs_data_3 += vl;
         k -= vl;
       }
 
@@ -258,16 +271,4 @@ void MatMulF(size_t lhs_rows, size_t inner, size_t rhs_cols, const float* lhs,
       __riscv_vse32_v_f32m1(result + (r + 3) * rhs_cols + c + 3, vres_33, 1);
     }
   }
-}
-
-int main(int argc, char** argv) {
-  uint32_t mcontext0_write_value = 1;
-  asm volatile("csrw 0x7C0, %0" : : "r"(mcontext0_write_value));
-
-  MatMulF(kLhsRows, kInner, kRhsCols, lhs_input, rhs_input, result_output);
-
-  mcontext0_write_value = 0;
-  asm volatile("csrw 0x7C0, %0" : : "r"(mcontext0_write_value));
-
-  return 0;
 }

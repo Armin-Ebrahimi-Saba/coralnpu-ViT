@@ -20,91 +20,115 @@ module rvv_backend_retire(
   vcsr2rt_write_ready,
   rt2vxsat_write_valid,
   rt2vxsat_write_data,
-  vxsat2rt_write_ready
+  vxsat2rt_write_ready,
+`ifdef ZVT_ON
+  zvtFpexpVld,
+  zvtFpexp,
+  zvtFpexpRdy,
+`endif
 `ifdef ZVE32F_ON
-  ,rt2fcsr_write_valid,
+  rt2fcsr_write_valid,
   rt2fcsr_write_data,
-  fcsr2rt_write_ready
+  fcsr2rt_write_ready,
+`endif
+  rvvrob2rt_valid,
+  rvvrob2rt_data
+`ifdef RVVI_ON
+  ,vrf_data
 `endif
 );
 // ROB dataout
-    input   logic    [`NUM_RT_UOP-1:0]            rob2rt_write_valid;
-    input   ROB2RT_t [`NUM_RT_UOP-1:0]            rob2rt_write_data;
-    output  logic    [`NUM_RT_UOP-1:0]            rt2rob_write_ready;
+    input   logic    [`NUM_RT_UOP-1:0]          rob2rt_write_valid;
+    input   ROB2RT_t [`NUM_RT_UOP-1:0]          rob2rt_write_data;
+    output  logic    [`NUM_RT_UOP-1:0]          rt2rob_write_ready;
 
 // write back to XRF
-    output  logic    [`NUM_RT_UOP-1:0]            rt2xrf_write_valid;
-    output  RT2RVS_t [`NUM_RT_UOP-1:0]            rt2rvs_write_data;
-    input   logic    [`NUM_RT_UOP-1:0]            rvs2rt_write_ready;
+    output  logic    [`NUM_RT_UOP-1:0]          rt2xrf_write_valid;
+    output  RT2RVS_t [`NUM_RT_UOP-1:0]          rt2rvs_write_data;
+    input   logic    [`NUM_RT_UOP-1:0]          rvs2rt_write_ready;
 
 // write back to FRF
 `ifdef ZVE32F_ON
-    output  logic    [`NUM_RT_UOP-1:0]            rt2frf_write_valid;
-    input   logic    [`NUM_RT_UOP-1:0]            frf2rt_write_ready;
+    output  logic    [`NUM_RT_UOP-1:0]          rt2frf_write_valid;
+    input   logic    [`NUM_RT_UOP-1:0]          frf2rt_write_ready;
 `endif
 
 // write back to VRF
-    output  logic    [`NUM_RT_UOP-1:0]            rt2vrf_write_valid;
-    output  RT2VRF_t [`NUM_RT_UOP-1:0]            rt2vrf_write_data;
+    output  logic    [`NUM_RT_UOP-1:0]          rt2vrf_write_valid;
+    output  RT2VRF_t [`NUM_RT_UOP-1:0]          rt2vrf_write_data;
 
 // write to update vcsr
-    output  logic                                 rt2vcsr_write_valid;
-    output  RVVConfigState                        rt2vcsr_write_data;
-    input   logic                                 vcsr2rt_write_ready;
+    output  logic                               rt2vcsr_write_valid;
+    output  RVVConfigState                      rt2vcsr_write_data;
+    input   logic                               vcsr2rt_write_ready;
 
 // vxsat
-    output  logic                                 rt2vxsat_write_valid;
-    output  logic   [`VCSR_VXSAT_WIDTH-1:0]       rt2vxsat_write_data;
-    input   logic                                 vxsat2rt_write_ready;
+    output  logic                               rt2vxsat_write_valid;
+    output  logic   [`VCSR_VXSAT_WIDTH-1:0]     rt2vxsat_write_data;
+    input   logic                               vxsat2rt_write_ready;
+
+`ifdef ZVT_ON
+// ZVT Floating-point exception
+    input   logic                               zvtFpexpVld;
+    input   RVFEXP_t                            zvtFpexp;
+    output  logic                               zvtFpexpRdy;
+`endif
 
 `ifdef ZVE32F_ON
 // Floating-point exception
-    output  logic                                 rt2fcsr_write_valid;
-    output  RVFEXP_t                              rt2fcsr_write_data;
-    input   logic                                 fcsr2rt_write_ready;
+    output  logic                               rt2fcsr_write_valid;
+    output  RVFEXP_t                            rt2fcsr_write_data;
+    input   logic                               fcsr2rt_write_ready;
+`endif
+
+// Retire information for RVVI.
+    output  logic    [`NUM_RT_UOP-1:0]          rvvrob2rt_valid; // always ready to receive.
+    output  ROB2RT_t [`NUM_RT_UOP-1:0]          rvvrob2rt_data;  
+`ifdef RVVI_ON
+    input   logic    [`NUM_VRF-1:0][`VLEN-1:0]  vrf_data;
 `endif
 
 ////////////Wires & Regs  ///////////////
-logic [`NUM_RT_UOP-1:0]                           w_valid_chkTrap;
-logic [`NUM_RT_UOP-1:0][`VLENB-1:0]               w_strobe;
-logic [`NUM_RT_UOP-1:0][`REGFILE_INDEX_WIDTH-1:0] w_addr;
-logic [`NUM_RT_UOP-1:0]                           w_valid;
-logic [`NUM_RT_UOP-1:0][`VLEN-1:0]                w_data;
-logic [`NUM_RT_UOP-1:0]                           trap_flag;
-RVVConfigState  [`NUM_RT_UOP-1:0]                 w_vcsr;
-logic [`NUM_RT_UOP-1:0][`VLENB-1:0]               w_vxsaturate;
-logic [`NUM_RT_UOP-1:0][`VCSR_VXSAT_WIDTH-1:0]    w_vxsat;
+logic [`NUM_RT_UOP-1:0]                         w_valid_chkTrap;
+logic [`NUM_RT_UOP-1:0][`VLENB-1:0]             w_strobe;
+logic [`NUM_RT_UOP-1:0][`REGIDX_WIDTH-1:0]      w_addr;
+logic [`NUM_RT_UOP-1:0]                         w_valid;
+logic [`NUM_RT_UOP-1:0][`VLEN-1:0]              w_data;
+logic [`NUM_RT_UOP-1:0]                         trap_flag;
+RVVConfigState  [`NUM_RT_UOP-1:0]               w_vcsr;
+logic [`NUM_RT_UOP-1:0][`VLENB-1:0]             w_vxsaturate;
+logic [`NUM_RT_UOP-1:0][`VCSR_VXSAT_WIDTH-1:0]  w_vxsat;
 `ifdef ZVE32F_ON
-logic [`NUM_RT_UOP-1:0][`VLENB-1:0]               fpexp_nv_lanes;
-logic [`NUM_RT_UOP-1:0][`VLENB-1:0]               fpexp_dz_lanes;
-logic [`NUM_RT_UOP-1:0][`VLENB-1:0]               fpexp_of_lanes;
-logic [`NUM_RT_UOP-1:0][`VLENB-1:0]               fpexp_uf_lanes;
-logic [`NUM_RT_UOP-1:0][`VLENB-1:0]               fpexp_nx_lanes;
-logic [`NUM_RT_UOP-1:0]                           fpexp_nv;
-logic [`NUM_RT_UOP-1:0]                           fpexp_dz;
-logic [`NUM_RT_UOP-1:0]                           fpexp_of;
-logic [`NUM_RT_UOP-1:0]                           fpexp_uf;
-logic [`NUM_RT_UOP-1:0]                           fpexp_nx;
-RVFEXP_t  [`NUM_RT_UOP-1:0]                       w_fpexp;
-logic     [`NUM_RT_UOP-1:0]                       w_fpexp_vld;
-logic     [`NUM_RT_UOP-1:0]                       fcsr2rt_ready;
+logic [`NUM_RT_UOP-1:0][`VLENB-1:0]             fpexp_nv_lanes;
+logic [`NUM_RT_UOP-1:0][`VLENB-1:0]             fpexp_dz_lanes;
+logic [`NUM_RT_UOP-1:0][`VLENB-1:0]             fpexp_of_lanes;
+logic [`NUM_RT_UOP-1:0][`VLENB-1:0]             fpexp_uf_lanes;
+logic [`NUM_RT_UOP-1:0][`VLENB-1:0]             fpexp_nx_lanes;
+logic [`NUM_RT_UOP-1:0]                         fpexp_nv;
+logic [`NUM_RT_UOP-1:0]                         fpexp_dz;
+logic [`NUM_RT_UOP-1:0]                         fpexp_of;
+logic [`NUM_RT_UOP-1:0]                         fpexp_uf;
+logic [`NUM_RT_UOP-1:0]                         fpexp_nx;
+RVFEXP_t  [`NUM_RT_UOP-1:0]                     w_fpexp;
+logic     [`NUM_RT_UOP-1:0]                     w_fpexp_vld;
+logic     [`NUM_RT_UOP-1:0]                     fcsr2rt_ready;
 `endif
-logic [`NUM_RT_UOP-1:1][`NUM_RT_UOP-1:0]          waw;
-logic [`NUM_RT_UOP-1:0]                           hit_waw;
-logic [`NUM_RT_UOP-1:0]                           vrfres_valid;
-logic [`NUM_RT_UOP-1:0][`VLEN-1:0]                vrfres;
-logic [`NUM_RT_UOP-1:0][`VLENB-1:0]               vrfres_strobe;
-logic [`NUM_RT_UOP-1:0]                           w_vrf_valid;
-logic [`NUM_RT_UOP-1:0]                           w_vrf;
-logic [`NUM_RT_UOP-1:0]                           w_xrf_valid;
-logic [`NUM_RT_UOP-1:0]                           w_xrf;
+logic [`NUM_RT_UOP-1:1][`NUM_RT_UOP-1:0]        waw;
+logic [`NUM_RT_UOP-1:0]                         hit_waw;
+logic [`NUM_RT_UOP-1:0]                         vrfres_valid;
+logic [`NUM_RT_UOP-1:0][`VLEN-1:0]              vrfres;
+logic [`NUM_RT_UOP-1:0][`VLENB-1:0]             vrfres_strobe;
+logic [`NUM_RT_UOP-1:0]                         w_vrf_valid;
+logic [`NUM_RT_UOP-1:0]                         w_vrf;
+logic [`NUM_RT_UOP-1:0]                         w_xrf_valid;
+logic [`NUM_RT_UOP-1:0]                         w_xrf;
 `ifdef ZVE32F_ON
-logic [`NUM_RT_UOP-1:0]                           w_frf_valid;
-logic [`NUM_RT_UOP-1:0]                           w_frf;
+logic [`NUM_RT_UOP-1:0]                         w_frf_valid;
+logic [`NUM_RT_UOP-1:0]                         w_frf;
 `endif
-logic [`NUM_RT_UOP-1:0]                           vxsat2rt_ready;
+logic [`NUM_RT_UOP-1:0]                         vxsat2rt_ready;
 
-genvar                                            i,j;
+genvar                                          i,j;
 
 /////////////////////////////////
 /////////////Main////////////////
@@ -162,8 +186,8 @@ generate
   end
 
 // VRF WAW
-  assign vrfres[0]         = w_data[0];
-  assign vrfres_strobe[0]  = w_strobe[0];
+  assign vrfres[0]        = w_data[0];
+  assign vrfres_strobe[0] = w_strobe[0];
 
   for(j=1;j<`NUM_RT_UOP;j++) begin: process_waw
     rvv_backend_retire_waw #(
@@ -202,10 +226,26 @@ generate
 `ifdef ZVE32F_ON
   // To FCSR[4:0]
   assign fcsr2rt_ready          = ~w_fpexp_vld | {`NUM_RT_UOP{fcsr2rt_write_ready}};
-  assign rt2fcsr_write_valid    = trap_flag[0] ? 'b0 : |(w_fpexp_vld & rob2rt_write_valid & rt2rob_write_ready);
-  assign rt2fcsr_write_data.nv  = |(fpexp_nv & rob2rt_write_valid & rt2rob_write_ready);
+  `ifdef ZVT_ON
+  assign zvtFpexpRdy            = ~zvtFpexpVld | fcsr2rt_write_ready;
+  `endif
+  assign rt2fcsr_write_valid    = trap_flag[0] ? 'b0 : |(w_fpexp_vld & rob2rt_write_valid & rt2rob_write_ready)
+                                                      `ifdef ZVT_ON
+                                                       || zvtFpexpVld & fcsr2rt_write_ready
+                                                      `endif
+                                                       ;
+
+  assign rt2fcsr_write_data.nv  = |(fpexp_nv & rob2rt_write_valid & rt2rob_write_ready)
+                                  `ifdef ZVT_ON
+                                   || zvtFpexp.nv
+                                  `endif
+                                  ;
   assign rt2fcsr_write_data.dz  = |(fpexp_dz & rob2rt_write_valid & rt2rob_write_ready);
-  assign rt2fcsr_write_data.of  = |(fpexp_of & rob2rt_write_valid & rt2rob_write_ready);
+  assign rt2fcsr_write_data.of  = |(fpexp_of & rob2rt_write_valid & rt2rob_write_ready)
+                                  `ifdef ZVT_ON
+                                   || zvtFpexp.of
+                                  `endif
+                                  ;
   assign rt2fcsr_write_data.uf  = |(fpexp_uf & rob2rt_write_valid & rt2rob_write_ready);
   assign rt2fcsr_write_data.nx  = |(fpexp_nx & rob2rt_write_valid & rt2rob_write_ready);
 `endif
@@ -252,7 +292,7 @@ generate
 
   for(j=0;j<`NUM_RT_UOP;j++) begin : gen_rt2vrf_write
     always_comb begin
-      if(w_vrf[j]&rt2rob_write_ready[j]&(!hit_waw[j])) begin
+      if(vrfres_valid[j]) begin
         rt2vrf_write_valid[j]           = 1'b1; 
 
         `ifdef TB_SUPPORT
@@ -272,9 +312,9 @@ generate
   for(j=0;j<`NUM_RT_UOP;j++) begin : gen_rt2rob_write
     always_comb begin
       `ifdef ZVE32F_ON
-      if(rt2rob_write_ready[j]&(w_xrf[j]|w_frf[j])) begin
+      if(w_xrf[j]|w_frf[j]) begin
       `else
-      if(rt2rob_write_ready[j]&w_xrf[j]) begin
+      if(w_xrf[j]) begin
       `endif
         rt2xrf_write_valid[j]           = w_xrf[j];     
         `ifdef ZVE32F_ON
@@ -284,6 +324,7 @@ generate
         `ifdef TB_SUPPORT
         rt2rvs_write_data[j].uop_pc     = rob2rt_write_data[j].uop_pc;
         `endif
+        rt2rvs_write_data[j].rob_tag    = rob2rt_write_data[j].rob_tag;
         rt2rvs_write_data[j].rt_index   = w_addr[j];
         rt2rvs_write_data[j].rt_data    = w_data[j][31:0];
       end
@@ -297,5 +338,33 @@ generate
     end
   end
 endgenerate
+
+// retire information for the RetirementBuffer
+  always_comb begin
+    for(int j=0;j<`NUM_RT_UOP;j++) begin
+      rvvrob2rt_valid[j]        = rob2rt_write_valid[j] &
+                                  rt2rob_write_ready[j] &
+                                  rob2rt_write_data[j].w_valid & 
+                                  rob2rt_write_data[j].res_updating_end;
+
+    
+      rvvrob2rt_data[j]         = rob2rt_write_data[j];
+      rvvrob2rt_data[j].w_valid = rvvrob2rt_valid[j];  
+    `ifndef RVVI_ON
+      rvvrob2rt_data[j].w_data  = 'b0;
+    `endif
+
+      if(rob2rt_write_data[j].w_type==VRF) begin
+        for(int i=0;i<`VLENB;i++) begin
+          rvvrob2rt_data[j].vd_type                             = {`VLENB{BODY_ACTIVE}};
+        `ifdef RVVI_ON
+          rvvrob2rt_data[j].w_data[i*`BYTE_WIDTH+:`BYTE_WIDTH]  = vrfres_strobe[j][i] 
+                                                                ? vrfres[j][i*`BYTE_WIDTH+:`BYTE_WIDTH] 
+                                                                : vrf_data[rob2rt_write_data[j].w_index][i*`BYTE_WIDTH+:`BYTE_WIDTH];
+        `endif
+        end
+      end
+    end
+  end
 
 endmodule

@@ -5,6 +5,8 @@
 `include "rvv_backend_sva.svh"
 `endif
 
+// TODO: tail uops
+
 module rvv_backend_decode_unit_ari
 (
   inst_valid,
@@ -25,65 +27,87 @@ module rvv_backend_decode_unit_ari
 // internal signals
 //
   // split INST_t struct signals
-  logic   [`FUNCT6_WIDTH-1:0]         inst_funct6;      // inst original encoding[31:26]    
-  logic   [`VM_WIDTH-1:0]             inst_vm;          // inst original encoding[25]      
-  logic   [`REGFILE_INDEX_WIDTH-1:0]  inst_vs2;         // inst original encoding[24:20]
-  logic   [`REGFILE_INDEX_WIDTH-1:0]  inst_vs1;         // inst original encoding[19:15]
-  logic   [`IMM_WIDTH-1:0]            inst_imm;         // inst original encoding[19:15]
-  logic   [`FUNCT3_WIDTH-1:0]         inst_funct3;      // inst original encoding[14:12]
-  logic   [`REGFILE_INDEX_WIDTH-1:0]  inst_vd;          // inst original encoding[11:7]
-  logic   [`NREG_WIDTH-1:0]           inst_nr;          // inst original encoding[17:15]
-  logic   [`REGFILE_INDEX_WIDTH-1:0]  vs1_opcode;
-  logic   [`REGFILE_INDEX_WIDTH-1:0]  vs2_opcode;
+  logic   [`FUNCT6_WIDTH-1:0]     inst_funct6;      // inst original encoding[31:26]    
+  logic   [`VM_WIDTH-1:0]         inst_vm;          // inst original encoding[25]      
+  logic   [`REGIDX_WIDTH-1:0]     inst_vs2;         // inst original encoding[24:20]
+  logic   [`REGIDX_WIDTH-1:0]     inst_vs1;         // inst original encoding[19:15]
+  logic   [`IMM_WIDTH-1:0]        inst_imm;         // inst original encoding[19:15]
+  logic   [`FUNCT3_WIDTH-1:0]     inst_funct3;      // inst original encoding[14:12]
+  logic   [`REGIDX_WIDTH-1:0]     inst_vd;          // inst original encoding[11:7]
+  logic   [`NREG_WIDTH-1:0]       inst_nr;          // inst original encoding[17:15]
+  logic   [`REGIDX_WIDTH-1:0]     vs1_opcode;
+  logic   [`REGIDX_WIDTH-1:0]     vs2_opcode;
    
-  logic   [`XLEN-1:0]                 rs1;    
-  logic   [`VSTART_WIDTH-1:0]         csr_vstart;
-  logic   [`VSTART_WIDTH:0]           evstart;
-  logic   [`VL_WIDTH-1:0]             csr_vl;
-  logic   [`VL_WIDTH-1:0]             evl;
-  RVVSEW                              csr_sew;
-  RVVLMUL                             csr_lmul;
-  EMUL_e                              emul_vd;          
-  EMUL_e                              emul_vs2;          
-  EMUL_e                              emul_vs1;          
-  EMUL_e                              emul_max; 
-  EEW_e                               eew_vd;          
-  EEW_e                               eew_vs2;          
-  EEW_e                               eew_vs1;
-  EEW_e                               eew_max;          
-  logic                               valid_opi;
-  logic                               valid_opm;
-`ifdef ZVE32F_ON
-  logic                               valid_opf;
+  logic   [`XLEN-1:0]             rs1;    
+  logic   [`XLEN-1:0]             offset; 
+  logic                           csr_vill;
+  logic   [`VSTART_WIDTH-1:0]     csr_vstart;
+  logic   [`VSTART_WIDTH:0]       evstart;
+  logic   [`VL_WIDTH-1:0]         csr_vl;
+  logic   [`VL_WIDTH-1:0]         evl;
+  RVVSEW                          csr_sew;
+  RVVLMUL                         csr_lmul;
+  RVVLMUL                         reduced_lmul;  
+`ifdef ZVT_ON
+  logic                           csr_altfmt;
+  logic   [1:0]                   csr_mtwiden;
+  logic   [$clog2(`TE):0]         csr_tm;
+  logic   [$clog2(`TE):0]         csr_tn;
+  logic   [2:0]                   csr_tk;
+  TSS_t                           tss;
+`endif  
+  EMUL_e                          emul_vd;          
+  EMUL_e                          emul_vs2;          
+  EMUL_e                          emul_vs1;          
+  EMUL_e                          emul_max; 
+  EEW_e                           eew_vd;          
+`ifdef ZVT_ON
+  EEW_e                           eew_mt;
 `endif
-  logic                               inst_encoding_correct;
-  logic                               check_special;
-  logic                               check_vd_overlap_v0;
-  logic                               check_vd_part_overlap_vs2;
-  logic                               check_vd_part_overlap_vs1;
-  logic                               check_vd_overlap_vs2;
-  logic                               check_vd_overlap_vs1;
-  logic                               check_vs2_part_overlap_vd_2_1;
-  logic                               check_vs1_part_overlap_vd_2_1;
-  logic                               check_vs2_part_overlap_vd_4_1;
-  logic                               check_common;
-  logic                               check_vd_align;
-  logic                               check_vs2_align;
-  logic                               check_vs1_align;
-  logic                               check_sew;
-  logic                               check_lmul;
-  logic                               check_vl_not_0;
-  logic                               check_vstart_sle_vl;
-  logic                               check_frm;
-  logic   [`UOP_INDEX_WIDTH-1:0]      uop_vstart;         
-  logic   [`UOP_INDEX_WIDTH-1:0]      uop_index_max;         
-  FUNCT6_u                            funct6_ari;
+  EEW_e                           eew_vs2;          
+  EEW_e                           eew_vs1;
+  EEW_e                           eew_max;          
+  logic                           valid_opi;
+  logic                           valid_opm;
+`ifdef ZVE32F_ON
+  logic                           valid_opf;
+`endif
+  logic                           inst_encoding_correct;
+  logic                           check_special;
+  logic                           check_vd_overlap_v0;
+  logic                           check_vd_part_overlap_vs2;
+  logic                           check_vd_part_overlap_vs1;
+  logic                           check_vd_overlap_vs2;
+  logic                           check_vd_overlap_vs1;
+  logic                           check_vs2_part_overlap_vd_2_1;
+  logic                           check_vs1_part_overlap_vd_2_1;
+  logic                           check_vs2_part_overlap_vd_4_1;
+`ifdef ZVT_ON
+  logic                           check_mtd_align;
+  logic                           check_vme_vs1_align;
+  logic                           check_vme_vs2_align;
+  logic                           check_tm;
+  logic                           check_tn;
+  logic                           check_tk;
+  logic                           isVmeAlu;
+`endif
+  logic                           check_common;
+  logic                           check_vd_align;
+  logic                           check_vs2_align;
+  logic                           check_vs1_align;
+  logic                           check_sew;
+  logic                           check_lmul;
+  logic                           check_vl_not_0;
+  logic                           check_vstart_sle_vl;
+  logic                           check_frm;
+  logic   [`UOP_INDEX_WIDTH-1:0]  uop_vstart;         
+  logic   [`UOP_INDEX_WIDTH-1:0]  uop_index_max;         
 
-  logic                               force_vma_agnostic; 
-  logic                               force_vta_agnostic; 
+  logic                           force_vma_agnostic; 
+  logic                           force_vta_agnostic; 
    
   // use for for-loop 
-  genvar                              j;
+  genvar                          j;
 
 //
 // decode
@@ -99,10 +123,22 @@ module rvv_backend_decode_unit_ari
   assign inst_vd        = inst_valid ? inst.bits[4:0] : 'b0;
   assign inst_nr        = inst_valid ? inst_vs1[`NREG_WIDTH-1:0] : 'b0;
   assign rs1            = inst_valid ? inst.rs1 : 'b0;
+  assign csr_vill       = inst_valid ? inst.arch_state.vill : 'b0;
   assign csr_vstart     = inst_valid ? inst.arch_state.vstart : 'b0;
   assign csr_vl         = inst_valid ? inst.arch_state.vl : 'b0;
   assign csr_sew        = inst_valid ? inst.arch_state.sew : SEW8;
-  assign csr_lmul       = inst_valid ? inst.arch_state.lmul : LMUL1;  
+  assign csr_lmul       = inst_valid ? inst.arch_state.lmul_orig : LMUL1;
+  assign reduced_lmul   = inst_valid ? inst.arch_state.lmul : LMUL1;  
+`ifdef ZVT_ON
+  assign csr_altfmt     = inst_valid ? inst.arch_state.altfmt : 'b0;
+  assign csr_mtwiden    = inst_valid ? inst.arch_state.mtwiden : 'b0;
+  assign csr_tm         = inst_valid ? inst.arch_state.tm : 'b0;
+  assign csr_tn         = csr_vl[$clog2(`TE):0];
+  assign csr_tk         = inst_valid ? inst.arch_state.tk : 'b0;
+  assign tss.tile       = rs1[30:27];
+  assign tss.pattern    = rs1[24];
+  assign tss.index      = rs1[$clog2(`TE)-1:0];
+`endif
 
   always_comb begin
     // initial the data
@@ -128,11 +164,12 @@ module rvv_backend_decode_unit_ari
   // get EMUL
   always_comb begin
     // initial
-    emul_vd  = EMUL_NONE;
-    emul_vs2 = EMUL_NONE;
-    emul_vs1 = EMUL_NONE;
-    emul_max = EMUL_NONE;
-    
+    emul_vd       = EMUL_NONE;
+    emul_vs2      = EMUL_NONE;
+    emul_vs1      = EMUL_NONE;
+    emul_max      = EMUL_NONE;
+    uop_index_max = 'd0;
+
     case(inst_funct3)
       OPIVV: begin
         // OPI* instruction
@@ -159,6 +196,12 @@ module rvv_backend_decode_unit_ari
           VSSUBU,
           VSSUB,
           VSMUL_VMVNRR: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -198,6 +241,12 @@ module rvv_backend_decode_unit_ari
           VMSLE,
           VMSLTU,
           VMSLT: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -233,6 +282,12 @@ module rvv_backend_decode_unit_ari
           VNSRA,
           VNCLIPU,
           VNCLIP:begin
+            case(reduced_lmul)
+              LMUL1: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2: begin
@@ -263,6 +318,12 @@ module rvv_backend_decode_unit_ari
           end
           
           VMERGE_VMV: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -300,6 +361,12 @@ module rvv_backend_decode_unit_ari
           // widening instructions
           VWREDSUMU,
           VWREDSUM: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -357,6 +424,9 @@ module rvv_backend_decode_unit_ari
                     emul_vs2    = EMUL1;
                     emul_vs1    = EMUL2;
                     emul_max    = EMUL2;
+                    case(reduced_lmul)
+                      LMUL1: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                    endcase
                   end
                   SEW16,
                   SEW32: begin
@@ -374,18 +444,28 @@ module rvv_backend_decode_unit_ari
                     emul_vs2    = EMUL2;
                     emul_vs1    = EMUL4;
                     emul_max    = EMUL4;
+                    case(reduced_lmul)
+                      LMUL1: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                      LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                    endcase
                   end
                   SEW16: begin
                     emul_vd     = EMUL2;
                     emul_vs2    = EMUL2;
                     emul_vs1    = EMUL2;
                     emul_max    = EMUL2;
+                    case(reduced_lmul)
+                      LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                    endcase
                   end
                   SEW32: begin
                     emul_vd     = EMUL2;
                     emul_vs2    = EMUL2;
                     emul_vs1    = EMUL1;
                     emul_max    = EMUL2;
+                    case(reduced_lmul)
+                      LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                    endcase
                   end
                 endcase
               end
@@ -396,22 +476,41 @@ module rvv_backend_decode_unit_ari
                     emul_vs2    = EMUL4;
                     emul_vs1    = EMUL8;
                     emul_max    = EMUL8;
+                    case(reduced_lmul)
+                      LMUL1: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                      LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                      LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+                    endcase
                   end
                   SEW16: begin
                     emul_vd     = EMUL4;
                     emul_vs2    = EMUL4;
                     emul_vs1    = EMUL4;
                     emul_max    = EMUL4;
+                    case(reduced_lmul)
+                      LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                      LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                    endcase
                   end
                   SEW32: begin
                     emul_vd     = EMUL4;
                     emul_vs2    = EMUL4;
                     emul_vs1    = EMUL2;
                     emul_max    = EMUL4;
+                    case(reduced_lmul)
+                      LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                      LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                    endcase
                   end
                 endcase
               end
               LMUL8: begin
+                case(reduced_lmul)
+                  LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                  LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                  LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+                endcase
+
                 case(csr_sew)
                   SEW16: begin
                     emul_vd     = EMUL8;
@@ -429,6 +528,21 @@ module rvv_backend_decode_unit_ari
               end
             endcase
           end
+
+        `ifdef ZVT_ON
+          VTXMMXTVV: begin
+            case(1'b1)
+              ((csr_sew==SEW8 )&&(csr_lmul==LMUL1)),
+              ((csr_sew==SEW16)&&(csr_lmul==LMUL2)),
+              ((csr_sew==SEW32)&&(csr_lmul==LMUL4)): begin
+                uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                emul_vs2      = EMUL4;
+                emul_vs1      = EMUL4;
+                emul_max      = EMUL4;
+              end
+            endcase
+          end
+        `endif          
         endcase
       end
       
@@ -460,6 +574,12 @@ module rvv_backend_decode_unit_ari
           VSLIDEDOWN,
           VSMUL_VMVNRR,
           VSLIDEUP_RGATHEREI16: begin        
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -497,6 +617,12 @@ module rvv_backend_decode_unit_ari
           VMSLT,
           VMSGTU,
           VMSGT: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -528,6 +654,12 @@ module rvv_backend_decode_unit_ari
           VNSRA,
           VNCLIPU,
           VNCLIP:begin
+            case(reduced_lmul)
+              LMUL1: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2: begin
@@ -554,6 +686,12 @@ module rvv_backend_decode_unit_ari
           end
 
           VMERGE_VMV: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -605,6 +743,12 @@ module rvv_backend_decode_unit_ari
           VRSUB,
           VSLIDEDOWN,
           VSLIDEUP_RGATHEREI16: begin        
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -639,6 +783,12 @@ module rvv_backend_decode_unit_ari
           VMSLE,
           VMSGTU,
           VMSGT: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -670,6 +820,12 @@ module rvv_backend_decode_unit_ari
           VNSRA,
           VNCLIPU,
           VNCLIP:begin
+            case(reduced_lmul)
+              LMUL1: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2: begin
@@ -696,6 +852,12 @@ module rvv_backend_decode_unit_ari
           end
           
           VMERGE_VMV: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -730,24 +892,27 @@ module rvv_backend_decode_unit_ari
             // vmv<nr>r.v instruction
             case(inst_nr)
               NREG1: begin
-                emul_vd     = EMUL1;
-                emul_vs2    = EMUL1;
-                emul_max    = EMUL1;
+                emul_vd       = EMUL1;
+                emul_vs2      = EMUL1;
+                emul_max      = EMUL1;
               end
               NREG2: begin
-                emul_vd     = EMUL2;
-                emul_vs2    = EMUL2;
-                emul_max    = EMUL2;
+                emul_vd       = EMUL2;
+                emul_vs2      = EMUL2;
+                emul_max      = EMUL2;
+                uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
               end
               NREG4: begin
-                emul_vd     = EMUL4;
-                emul_vs2    = EMUL4;
-                emul_max    = EMUL4;
+                emul_vd       = EMUL4;
+                emul_vs2      = EMUL4;
+                emul_max      = EMUL4;
+                uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
               end
               NREG8: begin
-                emul_vd     = EMUL8;
-                emul_vs2    = EMUL8;
-                emul_max    = EMUL8;
+                emul_vd       = EMUL8;
+                emul_vs2      = EMUL8;
+                emul_max      = EMUL8;
+                uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
               end
             endcase
           end
@@ -768,6 +933,12 @@ module rvv_backend_decode_unit_ari
           VWMACCU,
           VWMACC,
           VWMACCSU: begin
+            case(reduced_lmul)
+              LMUL1: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2: begin
@@ -802,6 +973,12 @@ module rvv_backend_decode_unit_ari
           VWSUBU_W,
           VWADD_W,
           VWSUB_W: begin
+            case(reduced_lmul)
+              LMUL1: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2: begin
@@ -835,6 +1012,12 @@ module rvv_backend_decode_unit_ari
             case(vs1_opcode) 
               VZEXT_VF2,
               VSEXT_VF2: begin
+                case(reduced_lmul)
+                  LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                  LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                  LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+                endcase
+
                 case(csr_lmul)
                   LMUL1_2,
                   LMUL1: begin
@@ -861,6 +1044,12 @@ module rvv_backend_decode_unit_ari
               end
               VZEXT_VF4,
               VSEXT_VF4: begin
+                case(reduced_lmul)
+                  LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                  LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                  LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+                endcase
+
                 case(csr_lmul)
                   LMUL1: begin
                     emul_vd     = EMUL1;
@@ -904,6 +1093,12 @@ module rvv_backend_decode_unit_ari
           VAADD,
           VASUBU,
           VASUB: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -943,6 +1138,12 @@ module rvv_backend_decode_unit_ari
           VREDAND,
           VREDOR,
           VREDXOR: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -1009,6 +1210,12 @@ module rvv_backend_decode_unit_ari
                 emul_max    = EMUL1;
               end
               VIOTA: begin
+                case(reduced_lmul)
+                  LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                  LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                  LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+                endcase
+
                 case(csr_lmul)
                   LMUL1_4,
                   LMUL1_2,
@@ -1035,6 +1242,12 @@ module rvv_backend_decode_unit_ari
                 endcase
               end
               VID: begin
+                case(reduced_lmul)
+                  LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                  LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                  LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+                endcase
+
                 case(csr_lmul)
                   LMUL1_4,
                   LMUL1_2,
@@ -1059,7 +1272,13 @@ module rvv_backend_decode_unit_ari
             endcase
           end
 
-          VCOMPRESS: begin
+          VCOMPRESS_VTMVTV: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -1105,6 +1324,12 @@ module rvv_backend_decode_unit_ari
           VWMACCU,
           VWMACC,
           VWMACCSU: begin
+            case(reduced_lmul)
+              LMUL1: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2: begin
@@ -1135,6 +1360,12 @@ module rvv_backend_decode_unit_ari
           VWSUBU_W,
           VWADD_W,
           VWSUB_W: begin
+            case(reduced_lmul)
+              LMUL1: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2: begin
@@ -1177,6 +1408,12 @@ module rvv_backend_decode_unit_ari
           VAADD,
           VASUBU,
           VASUB: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -1204,6 +1441,12 @@ module rvv_backend_decode_unit_ari
           end
 
           VWMACCUS: begin
+            case(reduced_lmul)
+              LMUL1: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2: begin
@@ -1238,6 +1481,12 @@ module rvv_backend_decode_unit_ari
           VREDAND,
           VREDOR,
           VREDXOR: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -1273,10 +1522,57 @@ module rvv_backend_decode_unit_ari
               emul_vd     = EMUL1;
               emul_max    = EMUL1;
             end
+          `ifdef ZVT_ON
+            else if(vs2_opcode==VTMVVT) begin
+              case(csr_lmul)
+                LMUL1_4,
+                LMUL1_2,
+                LMUL1: begin
+                  // Drain a single tile row into one v register; no
+                  // stripmining. Added so vtmv.v.t can be issued without
+                  // running into the LMUL>=2 uop-stripmine + isMv2Rvv-only-
+                  // acks-uop[0] wedge in zvt_ctrl.
+                  if(csr_sew==SEW8) begin
+                    emul_vd       = EMUL1;
+                    emul_max      = EMUL1;
+                  end
+                end
+                LMUL2: begin
+                  if(csr_sew==SEW16) begin
+                    emul_vd       = EMUL2;
+                    emul_max      = EMUL2;
+                    uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                  end
+                end
+                LMUL4: begin
+                  if(csr_sew==SEW32) begin
+                    emul_vd       = EMUL4;
+                    emul_max      = EMUL4;
+                    uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                  end
+                end
+              endcase
+            end
+            else if(vs2_opcode==VTZERO) begin
+              case(1'b1)
+                ((csr_sew==SEW8 )&&(csr_lmul==LMUL1)),
+                ((csr_sew==SEW16)&&(csr_lmul==LMUL2)),
+                ((csr_sew==SEW32)&&(csr_lmul==LMUL4)): begin
+                  emul_max      = EMUL1;
+                end
+              endcase
+            end
+          `endif
           end
 
           VSLIDE1UP,
           VSLIDE1DOWN: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -1302,6 +1598,35 @@ module rvv_backend_decode_unit_ari
               end
             endcase
           end
+
+        `ifdef ZVT_ON
+          VCOMPRESS_VTMVTV: begin
+            case(csr_lmul)
+              LMUL1_4,
+              LMUL1_2,
+              LMUL1: begin
+                if(csr_sew==SEW8) begin
+                  emul_vs2      = EMUL1;
+                  emul_max      = EMUL1;
+                end
+              end
+              LMUL2: begin
+                if(csr_sew==SEW16) begin
+                  uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                  emul_vs2      = EMUL2;
+                  emul_max      = EMUL2;
+                end
+              end
+              LMUL4: begin
+                if(csr_sew==SEW32) begin
+                  uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                  emul_vs2      = EMUL4;
+                  emul_max      = EMUL4;
+                end
+              end          
+            endcase
+          end
+        `endif              
         endcase
       end
 
@@ -1325,6 +1650,12 @@ module rvv_backend_decode_unit_ari
           VFSGNJ,
           VFSGNJN,
           VFSGNJX: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -1356,6 +1687,12 @@ module rvv_backend_decode_unit_ari
           end
 
           VFUNARY1: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(vs1_opcode)
               VFSQRT,
               VFRSQRT7,
@@ -1393,6 +1730,12 @@ module rvv_backend_decode_unit_ari
           VMFNE,           
           VMFLT,           
           VMFLE: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -1427,6 +1770,12 @@ module rvv_backend_decode_unit_ari
             case(vs1_opcode)
               `ifdef ZVFBFWMA_ON
               VFNCVTBF16: begin
+                case(reduced_lmul)
+                  LMUL1: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                  LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                  LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+                endcase
+
                 case(csr_lmul)
                   LMUL1_4,
                   LMUL1_2: begin
@@ -1452,6 +1801,12 @@ module rvv_backend_decode_unit_ari
                 endcase 
               end
               VFWCVTBF16: begin
+                case(reduced_lmul)
+                  LMUL1: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                  LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                  LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+                endcase
+
                 case(csr_lmul)
                   LMUL1_4,
                   LMUL1_2: begin
@@ -1483,6 +1838,12 @@ module rvv_backend_decode_unit_ari
               VFCVT_RTZXFV,
               VFCVT_FXUV,
               VFCVT_FXV: begin
+                case(reduced_lmul)
+                  LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                  LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                  LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+                endcase
+
                 case(csr_lmul)
                   LMUL1_4,
                   LMUL1_2,
@@ -1508,6 +1869,72 @@ module rvv_backend_decode_unit_ari
                   end
                 endcase
               end
+              VFWCVTFXU,
+              VFWCVTFX: begin
+                case(reduced_lmul)
+                  LMUL1: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                  LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                  LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+                endcase
+
+                case(csr_lmul)
+                  LMUL1_4,
+                  LMUL1_2: begin
+                    emul_vd     = EMUL1;
+                    emul_vs2    = EMUL1;
+                    emul_max    = EMUL1;
+                  end
+                  LMUL1: begin
+                    emul_vd     = EMUL2;
+                    emul_vs2    = EMUL1;
+                    emul_max    = EMUL2;
+                  end
+                  LMUL2: begin
+                    emul_vd     = EMUL4;
+                    emul_vs2    = EMUL2;
+                    emul_max    = EMUL4;
+                  end
+                  LMUL4: begin
+                    emul_vd     = EMUL8;
+                    emul_vs2    = EMUL4;
+                    emul_max    = EMUL8;
+                  end
+                endcase
+              end
+              VFNCVTXUF,
+              VFNCVTXF,
+              VFNCVTRTZXUF,
+              VFNCVTRTZXF: begin
+                case(reduced_lmul)
+                  LMUL1: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+                  LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                  LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+                endcase
+
+                case(csr_lmul)
+                  LMUL1_4,
+                  LMUL1_2: begin
+                    emul_vd     = EMUL1;
+                    emul_vs2    = EMUL1;
+                    emul_max    = EMUL1;
+                  end
+                  LMUL1: begin
+                    emul_vd     = EMUL1;
+                    emul_vs2    = EMUL2;
+                    emul_max    = EMUL2;
+                  end
+                  LMUL2: begin
+                    emul_vd     = EMUL2;
+                    emul_vs2    = EMUL4;
+                    emul_max    = EMUL4;
+                  end
+                  LMUL4: begin
+                    emul_vd     = EMUL4;
+                    emul_vs2    = EMUL8;
+                    emul_max    = EMUL8;
+                  end
+                endcase
+              end
             endcase
           end
 
@@ -1515,6 +1942,12 @@ module rvv_backend_decode_unit_ari
           VFREDUSUM,       
           VFREDMAX,       
           VFREDMIN: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -1554,6 +1987,12 @@ module rvv_backend_decode_unit_ari
 
           `ifdef ZVFBFWMA_ON
           VFWMACCBF16: begin
+            case(reduced_lmul)
+              LMUL1: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
              case(csr_lmul)
               LMUL1_4,
               LMUL1_2: begin
@@ -1583,6 +2022,21 @@ module rvv_backend_decode_unit_ari
             endcase           
           end
           `endif
+
+          `ifdef ZVT_ON
+          VTXMMXTVV: begin
+            case(1'b1)
+              ((csr_sew==SEW8 )&&(csr_lmul==LMUL1)),
+              ((csr_sew==SEW16)&&(csr_lmul==LMUL2)),
+              ((csr_sew==SEW32)&&(csr_lmul==LMUL4)): begin
+                uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+                emul_vs2      = EMUL4;
+                emul_vs1      = EMUL4;
+                emul_max      = EMUL4;
+              end
+            endcase
+          end
+          `endif
         endcase
       end
 
@@ -1609,6 +2063,12 @@ module rvv_backend_decode_unit_ari
           VFSGNJX,
           VFSLIDE1UP,      
           VFSLIDE1DOWN: begin  
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -1641,6 +2101,12 @@ module rvv_backend_decode_unit_ari
           VMFLE,           
           VMFGT,           
           VMFGE: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -1668,6 +2134,12 @@ module rvv_backend_decode_unit_ari
           end
 
           VFMERGE_VFMV: begin
+            case(reduced_lmul)
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL8: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
             case(csr_lmul)
               LMUL1_4,
               LMUL1_2,
@@ -1707,7 +2179,13 @@ module rvv_backend_decode_unit_ari
 
           `ifdef ZVFBFWMA_ON
           VFWMACCBF16: begin
-             case(csr_lmul)
+            case(reduced_lmul)
+              LMUL1: uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
+              LMUL2: uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
+              LMUL4: uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
+            endcase
+
+            case(csr_lmul)
               LMUL1_4,
               LMUL1_2: begin
                 emul_vd     = EMUL1;
@@ -1741,10 +2219,13 @@ module rvv_backend_decode_unit_ari
 // get EEW 
   always_comb begin
     // initial
-    eew_vd          = EEW_NONE;
-    eew_vs2         = EEW_NONE;
-    eew_vs1         = EEW_NONE;
-    eew_max         = EEW_NONE;
+  `ifdef ZVT_ON
+    eew_mt  = EEW_NONE;
+  `endif
+    eew_vd  = EEW_NONE;
+    eew_vs2 = EEW_NONE;
+    eew_vs1 = EEW_NONE;
+    eew_max = EEW_NONE;
 
     case(1'b1)
       valid_opi: begin
@@ -1951,6 +2432,31 @@ module rvv_backend_decode_unit_ari
               end
             endcase
           end
+
+        `ifdef ZVT_ON
+          VTXMMXTVV: begin
+            case(inst_funct3)
+              OPIVV: begin
+                case({csr_sew, csr_mtwiden})
+                  {SEW8, 2'd3}: begin
+                    eew_mt      = EEW32;
+                    eew_vs2     = EEW8;
+                    eew_vs1     = EEW8;
+                    eew_max     = EEW32;
+                  end
+                `ifdef ZVTI16I32_ON
+                  {SEW16, 2'd2}: begin
+                    eew_mt      = EEW32;
+                    eew_vs2     = EEW16;
+                    eew_vs1     = EEW16;
+                    eew_max     = EEW32;
+                  end
+                `endif
+                endcase
+              end
+            endcase 
+          end
+        `endif
         endcase
       end
 
@@ -2170,6 +2676,54 @@ module rvv_backend_decode_unit_ari
                     end
                   endcase
                 end
+              `ifdef ZVT_ON
+                else if(vs2_opcode==VTMVVT) begin
+                  case(csr_sew)
+                    SEW8: begin
+                      eew_mt      = EEW8;
+                      eew_vd      = EEW8;
+                      eew_max     = EEW8;
+                    end
+                    SEW16: begin
+                      eew_mt      = EEW16;
+                      eew_vd      = EEW16;
+                      eew_max     = EEW16;
+                    end
+                    SEW32: begin
+                      eew_mt      = EEW32;
+                      eew_vd      = EEW32;
+                      eew_max     = EEW32;
+                    end
+                  endcase
+                end
+                else if(vs2_opcode==VTZERO) begin
+                  case(csr_sew)
+                    SEW8: begin
+                      eew_mt      = EEW8;
+                      eew_max     = EEW8;
+                    end
+                    SEW16: begin
+                      eew_mt      = EEW16;
+                      eew_max     = EEW16;
+                    end
+                    SEW32: begin
+                      eew_mt      = EEW32;
+                      eew_max     = EEW32;
+                    end
+                  //case({csr_sew, csr_mtwiden})
+                  //`ifdef ZVTI16I32_ON
+                  //  {SEW16, 2'd2}: begin
+                  //    eew_mt      = EEW32;
+                  //    eew_max     = EEW32;
+                  //  end
+                  //`endif
+                  //  {SEW8, 2'd3}: begin
+                  //    eew_mt      = EEW32;
+                  //    eew_max     = EEW32;
+                  //  end
+                  endcase
+                end
+              `endif
               end
             endcase
           end
@@ -2231,26 +2785,52 @@ module rvv_backend_decode_unit_ari
             endcase
           end
 
-          VCOMPRESS: begin
-            case(csr_sew)
-              SEW8: begin
-                eew_vd      = EEW8;
-                eew_vs2     = EEW8;
-                eew_vs1     = EEW1;
-                eew_max     = EEW8;
+          VCOMPRESS_VTMVTV: begin
+            case(inst_funct3)
+              OPMVV: begin
+                case(csr_sew)
+                  SEW8: begin
+                    eew_vd      = EEW8;
+                    eew_vs2     = EEW8;
+                    eew_vs1     = EEW1;
+                    eew_max     = EEW8;
+                  end
+                  SEW16: begin
+                    eew_vd      = EEW16;
+                    eew_vs2     = EEW16;
+                    eew_vs1     = EEW1;
+                    eew_max     = EEW16;
+                  end
+                  SEW32: begin
+                    eew_vd      = EEW32;
+                    eew_vs2     = EEW32;
+                    eew_vs1     = EEW1;
+                    eew_max     = EEW32;
+                  end
+                endcase
               end
-              SEW16: begin
-                eew_vd      = EEW16;
-                eew_vs2     = EEW16;
-                eew_vs1     = EEW1;
-                eew_max     = EEW16;
+            `ifdef ZVT_ON
+              // vtmv.t.v
+              OPMVX: begin
+                case(csr_sew)
+                  SEW8: begin
+                    eew_mt      = EEW8;
+                    eew_vs2     = EEW8;
+                    eew_max     = EEW8;
+                  end
+                  SEW16: begin
+                    eew_mt      = EEW16;
+                    eew_vs2     = EEW16;
+                    eew_max     = EEW16;
+                  end
+                  SEW32: begin
+                    eew_mt      = EEW32;
+                    eew_vs2     = EEW32;
+                    eew_max     = EEW32;
+                  end
+                endcase
               end
-              SEW32: begin
-                eew_vd      = EEW32;
-                eew_vs2     = EEW32;
-                eew_vs1     = EEW1;
-                eew_max     = EEW32;
-              end
+            `endif
             endcase
           end
         endcase
@@ -2390,6 +2970,28 @@ module rvv_backend_decode_unit_ari
                   end
                 endcase
               end
+              VFWCVTFXU,
+              VFWCVTFX: begin
+                case(csr_sew)
+                  SEW16: begin
+                    eew_vd      = EEW32;
+                    eew_vs2     = EEW16;
+                    eew_max     = EEW32;
+                  end
+                endcase
+              end
+              VFNCVTXUF,
+              VFNCVTXF,
+              VFNCVTRTZXUF,
+              VFNCVTRTZXF: begin
+                case(csr_sew)
+                  SEW16: begin
+                    eew_vd      = EEW16;
+                    eew_vs2     = EEW32;
+                    eew_max     = EEW32;
+                  end
+                endcase
+              end
             endcase
           end
 
@@ -2404,6 +3006,29 @@ module rvv_backend_decode_unit_ari
               end
             endcase
           end
+
+        `ifdef ZVT_ON
+          VTXMMXTVV: begin
+            case(inst_funct3)
+              OPFVV: begin
+                case({csr_sew, csr_mtwiden, csr_altfmt})
+                  {SEW16, 2'd2, 1'b1}: begin
+                    eew_mt      = EEW32;
+                    eew_vs2     = EEW16;
+                    eew_vs1     = EEW16;
+                    eew_max     = EEW32;
+                  end
+                  {SEW32, 2'd1, 1'b0}: begin
+                    eew_mt      = EEW32;
+                    eew_vs2     = EEW32;
+                    eew_vs1     = EEW32;
+                    eew_max     = EEW32;
+                  end
+                endcase
+              end
+            endcase 
+          end
+        `endif
         endcase
       end
       `endif
@@ -2429,13 +3054,13 @@ module rvv_backend_decode_unit_ari
         check_vd_part_overlap_vs2 = 1'b1;          
       end
       EMUL2: begin
-        check_vd_part_overlap_vs2 = !((inst_vd[0]!='b0) & ((inst_vd[`REGFILE_INDEX_WIDTH-1:1]==inst_vs2[`REGFILE_INDEX_WIDTH-1:1])));
+        check_vd_part_overlap_vs2 = !((inst_vd[0]!='b0) & ((inst_vd[`REGIDX_WIDTH-1:1]==inst_vs2[`REGIDX_WIDTH-1:1])));
       end
       EMUL4: begin
-        check_vd_part_overlap_vs2 = !((inst_vd[1:0]!='b0) & ((inst_vd[`REGFILE_INDEX_WIDTH-1:2]==inst_vs2[`REGFILE_INDEX_WIDTH-1:2])));
+        check_vd_part_overlap_vs2 = !((inst_vd[1:0]!='b0) & ((inst_vd[`REGIDX_WIDTH-1:2]==inst_vs2[`REGIDX_WIDTH-1:2])));
       end
       EMUL8 : begin
-        check_vd_part_overlap_vs2 = !((inst_vd[2:0]!='b0) & ((inst_vd[`REGFILE_INDEX_WIDTH-1:3]==inst_vs2[`REGFILE_INDEX_WIDTH-1:3])));
+        check_vd_part_overlap_vs2 = !((inst_vd[2:0]!='b0) & ((inst_vd[`REGIDX_WIDTH-1:3]==inst_vs2[`REGIDX_WIDTH-1:3])));
       end
     endcase
   end
@@ -2450,13 +3075,13 @@ module rvv_backend_decode_unit_ari
         check_vd_part_overlap_vs1 = 1'b1;          
       end
       EMUL2: begin
-        check_vd_part_overlap_vs1 = !((inst_vd[0]!='b0) & ((inst_vd[`REGFILE_INDEX_WIDTH-1:1]==inst_vs1[`REGFILE_INDEX_WIDTH-1:1])));
+        check_vd_part_overlap_vs1 = !((inst_vd[0]!='b0) & ((inst_vd[`REGIDX_WIDTH-1:1]==inst_vs1[`REGIDX_WIDTH-1:1])));
       end
       EMUL4: begin
-        check_vd_part_overlap_vs1 = !((inst_vd[1:0]!='b0) & ((inst_vd[`REGFILE_INDEX_WIDTH-1:2]==inst_vs1[`REGFILE_INDEX_WIDTH-1:2])));
+        check_vd_part_overlap_vs1 = !((inst_vd[1:0]!='b0) & ((inst_vd[`REGIDX_WIDTH-1:2]==inst_vs1[`REGIDX_WIDTH-1:2])));
       end
       EMUL8 : begin
-        check_vd_part_overlap_vs1 = !((inst_vd[2:0]!='b0) & ((inst_vd[`REGFILE_INDEX_WIDTH-1:3]==inst_vs1[`REGFILE_INDEX_WIDTH-1:3])));
+        check_vd_part_overlap_vs1 = !((inst_vd[2:0]!='b0) & ((inst_vd[`REGIDX_WIDTH-1:3]==inst_vs1[`REGIDX_WIDTH-1:3])));
       end
     endcase
   end
@@ -2465,11 +3090,11 @@ module rvv_backend_decode_unit_ari
   // check_vd_overlap_vs2=1 means that check pass (vd group does NOT overlap vs2 group fully)
   always_comb begin
     if((emul_vd==EMUL8)|(emul_vs2==EMUL8)) 
-      check_vd_overlap_vs2 = !(inst_vd[`REGFILE_INDEX_WIDTH-1:3]==inst_vs2[`REGFILE_INDEX_WIDTH-1:3]);
+      check_vd_overlap_vs2 = !(inst_vd[`REGIDX_WIDTH-1:3]==inst_vs2[`REGIDX_WIDTH-1:3]);
     else if((emul_vd==EMUL4)|(emul_vs2==EMUL4)) 
-      check_vd_overlap_vs2 = !(inst_vd[`REGFILE_INDEX_WIDTH-1:2]==inst_vs2[`REGFILE_INDEX_WIDTH-1:2]);
+      check_vd_overlap_vs2 = !(inst_vd[`REGIDX_WIDTH-1:2]==inst_vs2[`REGIDX_WIDTH-1:2]);
     else if((emul_vd==EMUL2)|(emul_vs2==EMUL2)) 
-      check_vd_overlap_vs2 = !(inst_vd[`REGFILE_INDEX_WIDTH-1:1]==inst_vs2[`REGFILE_INDEX_WIDTH-1:1]);
+      check_vd_overlap_vs2 = !(inst_vd[`REGIDX_WIDTH-1:1]==inst_vs2[`REGIDX_WIDTH-1:1]);
     else if((emul_vd==EMUL1)|(emul_vs2==EMUL1)) 
       check_vd_overlap_vs2 = (inst_vd!=inst_vs2);
     else 
@@ -2480,11 +3105,11 @@ module rvv_backend_decode_unit_ari
   // check_vd_overlap_vs1=1 means that check pass (vd group does NOT overlap vs1 group fully)
   always_comb begin
     if((emul_vd==EMUL8)|(emul_vs1==EMUL8)) 
-      check_vd_overlap_vs1 = !(inst_vd[`REGFILE_INDEX_WIDTH-1:3]==inst_vs1[`REGFILE_INDEX_WIDTH-1:3]);
+      check_vd_overlap_vs1 = !(inst_vd[`REGIDX_WIDTH-1:3]==inst_vs1[`REGIDX_WIDTH-1:3]);
     else if((emul_vd==EMUL4)|(emul_vs1==EMUL4)) 
-      check_vd_overlap_vs1 = !(inst_vd[`REGFILE_INDEX_WIDTH-1:2]==inst_vs1[`REGFILE_INDEX_WIDTH-1:2]);
+      check_vd_overlap_vs1 = !(inst_vd[`REGIDX_WIDTH-1:2]==inst_vs1[`REGIDX_WIDTH-1:2]);
     else if((emul_vd==EMUL2)|(emul_vs1==EMUL2)) 
-      check_vd_overlap_vs1 = !(inst_vd[`REGFILE_INDEX_WIDTH-1:1]==inst_vs1[`REGFILE_INDEX_WIDTH-1:1]);
+      check_vd_overlap_vs1 = !(inst_vd[`REGIDX_WIDTH-1:1]==inst_vs1[`REGIDX_WIDTH-1:1]);
     else if((emul_vd==EMUL1)|(emul_vs1==EMUL1)) 
       check_vd_overlap_vs1 = (inst_vd!=inst_vs1);
     else 
@@ -2500,13 +3125,13 @@ module rvv_backend_decode_unit_ari
         check_vs2_part_overlap_vd_2_1 = 1'b1;
       end
       EMUL2: begin
-        check_vs2_part_overlap_vd_2_1 = !((inst_vd[`REGFILE_INDEX_WIDTH-1:1]==inst_vs2[`REGFILE_INDEX_WIDTH-1:1])&(inst_vs2[0]!=1'b1));
+        check_vs2_part_overlap_vd_2_1 = !((inst_vd[`REGIDX_WIDTH-1:1]==inst_vs2[`REGIDX_WIDTH-1:1])&(inst_vs2[0]!=1'b1));
       end
       EMUL4: begin
-        check_vs2_part_overlap_vd_2_1 = !((inst_vd[`REGFILE_INDEX_WIDTH-1:2]==inst_vs2[`REGFILE_INDEX_WIDTH-1:2])&(inst_vs2[1:0]!=2'b10));
+        check_vs2_part_overlap_vd_2_1 = !((inst_vd[`REGIDX_WIDTH-1:2]==inst_vs2[`REGIDX_WIDTH-1:2])&(inst_vs2[1:0]!=2'b10));
       end
       EMUL8: begin
-        check_vs2_part_overlap_vd_2_1 = !((inst_vd[`REGFILE_INDEX_WIDTH-1:3]==inst_vs2[`REGFILE_INDEX_WIDTH-1:3])&(inst_vs2[2:0]!=3'b100));
+        check_vs2_part_overlap_vd_2_1 = !((inst_vd[`REGIDX_WIDTH-1:3]==inst_vs2[`REGIDX_WIDTH-1:3])&(inst_vs2[2:0]!=3'b100));
       end
     endcase
   end
@@ -2520,13 +3145,13 @@ module rvv_backend_decode_unit_ari
         check_vs1_part_overlap_vd_2_1 = 1'b1;
       end
       EMUL2: begin
-        check_vs1_part_overlap_vd_2_1 = !((inst_vd[`REGFILE_INDEX_WIDTH-1:1]==inst_vs1[`REGFILE_INDEX_WIDTH-1:1])&(inst_vs1[0]!=1'b1));
+        check_vs1_part_overlap_vd_2_1 = !((inst_vd[`REGIDX_WIDTH-1:1]==inst_vs1[`REGIDX_WIDTH-1:1])&(inst_vs1[0]!=1'b1));
       end
       EMUL4: begin
-        check_vs1_part_overlap_vd_2_1 = !((inst_vd[`REGFILE_INDEX_WIDTH-1:2]==inst_vs1[`REGFILE_INDEX_WIDTH-1:2])&(inst_vs1[1:0]!=2'b10));
+        check_vs1_part_overlap_vd_2_1 = !((inst_vd[`REGIDX_WIDTH-1:2]==inst_vs1[`REGIDX_WIDTH-1:2])&(inst_vs1[1:0]!=2'b10));
       end
       EMUL8: begin
-        check_vs1_part_overlap_vd_2_1 = !((inst_vd[`REGFILE_INDEX_WIDTH-1:3]==inst_vs1[`REGFILE_INDEX_WIDTH-1:3])&(inst_vs1[2:0]!=3'b100));
+        check_vs1_part_overlap_vd_2_1 = !((inst_vd[`REGIDX_WIDTH-1:3]==inst_vs1[`REGIDX_WIDTH-1:3])&(inst_vs1[2:0]!=3'b100));
       end
     endcase
   end
@@ -2540,17 +3165,56 @@ module rvv_backend_decode_unit_ari
         check_vs2_part_overlap_vd_4_1 = 1'b1;
       end
       EMUL2: begin
-        check_vs2_part_overlap_vd_4_1 = !((inst_vd[`REGFILE_INDEX_WIDTH-1:1]==inst_vs2[`REGFILE_INDEX_WIDTH-1:1])&(inst_vs2[0]!=1'b1));
+        check_vs2_part_overlap_vd_4_1 = !((inst_vd[`REGIDX_WIDTH-1:1]==inst_vs2[`REGIDX_WIDTH-1:1])&(inst_vs2[0]!=1'b1));
       end
       EMUL4: begin
-        check_vs2_part_overlap_vd_4_1 = !((inst_vd[`REGFILE_INDEX_WIDTH-1:2]==inst_vs2[`REGFILE_INDEX_WIDTH-1:2])&(inst_vs2[1:0]!=2'b11));
+        check_vs2_part_overlap_vd_4_1 = !((inst_vd[`REGIDX_WIDTH-1:2]==inst_vs2[`REGIDX_WIDTH-1:2])&(inst_vs2[1:0]!=2'b11));
       end
       EMUL8: begin
-        check_vs2_part_overlap_vd_4_1 = !((inst_vd[`REGFILE_INDEX_WIDTH-1:3]==inst_vs2[`REGFILE_INDEX_WIDTH-1:3])&(inst_vs2[2:0]!=3'b110));
+        check_vs2_part_overlap_vd_4_1 = !((inst_vd[`REGIDX_WIDTH-1:3]==inst_vs2[`REGIDX_WIDTH-1:3])&(inst_vs2[2:0]!=3'b110));
       end
     endcase
   end
- 
+
+`ifdef ZVT_ON
+  always_comb begin
+    case(eew_mt)
+      EEW16:   check_mtd_align = inst_vd[1]=='b0;
+      EEW32:   check_mtd_align = inst_vd[2:1]=='b0;
+      default: check_mtd_align = 1'b1;
+    endcase
+  end
+
+  always_comb begin
+    check_vme_vs1_align = 'b0;
+    check_vme_vs2_align = 'b0;
+    
+    case(eew_vs1)
+      EEW16:   check_vme_vs1_align = (inst_vs1[2]=='b0) && (inst_vs1[0]=='b0);
+      EEW32:   check_vme_vs1_align = (inst_vs1[1:0]=='b0);
+      default: check_vme_vs1_align = (inst_vs1[2:1]=='b0);
+    endcase
+
+    case(eew_vs2)
+      EEW16:   check_vme_vs2_align = (inst_vs2[2]=='b0) && (inst_vs2[0]=='b0);
+      EEW32:   check_vme_vs2_align = (inst_vs2[1:0]=='b0);
+      default: check_vme_vs2_align = (inst_vs2[2:1]=='b0);
+    endcase
+  end
+
+  assign check_tm = (|csr_tm) && (csr_tm<=`TE);  // 0<tm<=`TE
+  assign check_tn = (|csr_tn) && (csr_tn<=`TE);  // 0<tm<=`TE
+
+  always_comb begin
+    case(csr_sew)
+      SEW8 :   check_tk = (|csr_tk) && (csr_tk<=3'd4);  // 0<tk<=4
+      SEW16:   check_tk = (|csr_tk) && (csr_tk<=3'd2);  // 0<tk<=2
+      SEW32:   check_tk = csr_tk==3'd1;
+      default: check_tk = 'b0;
+    endcase
+  end
+`endif
+
   // start to check special requirements for every instructions
   always_comb begin 
     check_special = 'b0;
@@ -2619,6 +3283,12 @@ module rvv_backend_decode_unit_ari
             // destination register group cannot overlap the source register group
             check_special = check_vd_overlap_v0&check_vd_overlap_vs2&check_vd_overlap_vs1;                
           end
+
+         `ifdef ZVT_ON
+          VTXMMXTVV: begin
+            check_special = inst_vm&check_tm&check_tn&check_tk&check_mtd_align&(csr_vstart=='b0);
+          end
+        `endif
         endcase
       end
       OPIVX: begin
@@ -2849,7 +3519,7 @@ module rvv_backend_decode_unit_ari
             endcase
           end
 
-          VCOMPRESS: begin
+          VCOMPRESS_VTMVTV: begin
             // destination register group cannot overlap the source register group
             check_special = (csr_vstart=='b0)&inst_vm&check_vd_overlap_vs2&check_vd_overlap_vs1;
           end
@@ -2897,13 +3567,25 @@ module rvv_backend_decode_unit_ari
           end
 
           VWRXUNARY0: begin
-            check_special = (vs2_opcode==VMV_S_X)&inst_vm&(inst_vs2=='b0)&(csr_vstart=='b0);
+            case(vs2_opcode)
+              VMV_S_X: check_special = inst_vm&(inst_vs2=='b0)&(csr_vstart=='b0);
+            `ifdef ZVT_ON
+              VTMVVT:  check_special = inst_vm;
+              VTZERO:  check_special = inst_vm&(inst_vs1==5'b00000)&(inst_vd[0]=='b0)&check_mtd_align&check_tm&check_tn;
+            `endif
+            endcase
           end
 
           VSLIDE1UP: begin
             // destination register group cannot overlap the source register group
             check_special = check_vd_overlap_v0&check_vd_overlap_vs2;
           end
+
+        `ifdef ZVT_ON
+          VCOMPRESS_VTMVTV: begin
+            check_special = inst_vm&(inst_vd==5'b00000)&check_tn&(csr_vstart<=(`VSTART_WIDTH)'(tss.index));
+          end
+        `endif
         endcase
       end
 
@@ -2972,6 +3654,16 @@ module rvv_backend_decode_unit_ari
               VFCVT_FXV: begin
                 check_special = check_vd_overlap_v0;          
               end
+              VFWCVTFXU,
+              VFWCVTFX: begin
+                check_special = check_vd_overlap_v0&check_vs2_part_overlap_vd_2_1;          
+              end
+              VFNCVTXUF,
+              VFNCVTXF,
+              VFNCVTRTZXUF,
+              VFNCVTRTZXF: begin
+                check_special = check_vd_overlap_v0&check_vd_part_overlap_vs2;          
+              end
             endcase
           end
 
@@ -2985,6 +3677,15 @@ module rvv_backend_decode_unit_ari
           VWRFUNARY0: begin
             check_special = inst_vm&(vs1_opcode==VFMV_F_S);
           end
+
+        `ifdef ZVT_ON
+          VTXMMXTVV: begin
+            // Per Zvt §15.1.1.8 matrix arith traps on non-zero vstart.
+            // Mirrors the OPIVV arm at line 3147-3151 which already gates on
+            // (csr_vstart=='b0).
+            check_special = inst_vm&check_tm&check_tn&check_tk&check_mtd_align&(csr_vstart=='b0);
+          end
+        `endif
         endcase
       end
 
@@ -3045,12 +3746,20 @@ module rvv_backend_decode_unit_ari
     endcase
   end
 
-  //check common requirements for all instructions
-  assign check_common = check_vd_align&check_vs2_align&check_vs1_align&check_sew&check_lmul
-                      `ifdef ZVE32F_ON
-                        &check_frm
+  logic is_vmv_nr;
+  assign is_vmv_nr = (inst_funct3 == OPIVI) && (inst_funct6 == VSMUL_VMVNRR);
+
+  // Whole-register moves (vmv<nr>r.v) do not read vtype and do not check for vill (RVV 1.0 §16.6).
+  // check common requirements for all instructions
+  assign check_common = (!csr_vill || is_vmv_nr)&check_vd_align&check_sew&check_lmul&(check_vs2_align&check_vs1_align
+                      `ifdef ZVT_ON
+                        || isVmeAlu
                       `endif
-                        &check_vl_not_0&check_vstart_sle_vl;
+                        )&
+                      `ifdef ZVE32F_ON
+                        check_frm&
+                      `endif
+                        check_vl_not_0;
 
   // check whether vd is aligned to emul_vd
   always_comb begin
@@ -3072,6 +3781,17 @@ module rvv_backend_decode_unit_ari
       end
     endcase
   end
+
+`ifdef ZVT_ON
+  // VME arithmetic instructions use special case to check vs2 and vs1
+  always_comb begin
+    case(inst_funct3)
+      OPFVV,
+      OPIVV:   isVmeAlu = inst_funct6==VTXMMXTVV;
+      default: isVmeAlu = 'b0;
+    endcase
+  end
+`endif
 
   // check whether vs2 is aligned to emul_vs2
   always_comb begin
@@ -3119,11 +3839,49 @@ module rvv_backend_decode_unit_ari
   assign check_sew = (eew_max != EEW_NONE);
     
   // check the validation of EMUL
-  assign check_lmul = (emul_max != EMUL_NONE); 
-  
+  assign check_lmul = (emul_max != EMUL_NONE);
+
   // effect vstart
+  assign offset = inst_funct3==OPIVI ? `XLEN'(inst_imm) : rs1;
+
   always_comb begin
     evstart = {1'b0, csr_vstart};
+    
+    case(inst_funct3)
+      OPIVX,
+      OPIVI: begin
+        case(inst_funct6)
+          VSLIDEUP_RGATHEREI16: begin 
+            case(csr_sew)
+              SEW8 : begin
+                if (|offset[`XLEN-1:`VSTART_WIDTH])
+                  evstart = (`VL_WIDTH)'('1);
+                else if (csr_vstart < offset[`VSTART_WIDTH-1:0])
+                  evstart = {1'b0, offset[`VSTART_WIDTH-1:0]};
+              end
+              SEW16: begin
+                if ((|offset[`XLEN-1:`VSTART_WIDTH-1]) || csr_vstart[`VSTART_WIDTH-1])
+                  evstart = (`VL_WIDTH)'('1);
+                else if (csr_vstart[`VSTART_WIDTH-2:0] < offset[`VSTART_WIDTH-2:0])
+                  evstart = {2'b0, offset[`VSTART_WIDTH-2:0]};
+              end
+              default: begin // SEW32
+                if ((|offset[`XLEN-1:`VSTART_WIDTH-2]) || (|csr_vstart[`VSTART_WIDTH-2]))
+                  evstart = (`VL_WIDTH)'('1);
+                else if (csr_vstart[`VSTART_WIDTH-3:0] < offset[`VSTART_WIDTH-3:0])
+                  evstart = {3'b0, offset[`VSTART_WIDTH-3:0]};
+              end
+            endcase
+          end
+        endcase
+      end
+
+      `ifdef ZVT_ON
+      OPMVX: begin
+        if((inst_funct6==VWRXUNARY0)&&(vs2_opcode==VTZERO)) evstart = 'b0;
+      end
+      `endif
+    endcase
   end
 
   // get evl
@@ -3221,7 +3979,7 @@ module rvv_backend_decode_unit_ari
   // check vstart < vl
   always_comb begin
     check_vl_not_0      = csr_vl!='b0;
-    check_vstart_sle_vl = evstart < csr_vl;
+    check_vstart_sle_vl = {1'b0, csr_vstart} < csr_vl;
     
     // Instructions that write an x register or f register do so even when vstart >= vl, including when vl=0.
     case(inst_funct3) 
@@ -3307,17 +4065,6 @@ module rvv_backend_decode_unit_ari
     end
   end
 
-  // get the max uop index 
-  always_comb begin
-    case(emul_max)
-      EMUL1:   uop_index_max = (`UOP_INDEX_WIDTH)'('d0);
-      EMUL2:   uop_index_max = (`UOP_INDEX_WIDTH)'('d1);
-      EMUL4:   uop_index_max = (`UOP_INDEX_WIDTH)'('d3);
-      EMUL8:   uop_index_max = (`UOP_INDEX_WIDTH)'('d7);
-      default: uop_index_max = (`UOP_INDEX_WIDTH)'('d0);
-    endcase
-  end
-
   // update force_vma_agnostic
   //When source and destination registers overlap and have different EEW, the instruction is mask- and tail-agnostic.
   assign force_vma_agnostic = ((check_vd_overlap_vs2==1'b0)&(eew_vd!=eew_vs2)&(eew_vd!=EEW_NONE)&(eew_vs2!=EEW_NONE)) |
@@ -3339,6 +4086,9 @@ module rvv_backend_decode_unit_ari
   assign lcmd.eew_vs1            = eew_vs1;
   assign lcmd.eew_vs2            = eew_vs2;
   assign lcmd.eew_vd             = eew_vd;
+`ifdef ZVT_ON
+  assign lcmd.eew_mt             = eew_mt;
+`endif
   assign lcmd.eew_max            = eew_max;
   assign lcmd.emul_vs1           = emul_vs1;
   assign lcmd.emul_vs2           = emul_vs2;

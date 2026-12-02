@@ -14,15 +14,17 @@
 
 exports_files(
     srcs = [
-        "rvv_backend_alu.svh",
-        "rvv_backend_define.svh",
-        "rvv_backend_div.svh",
-        "rvv_backend_config.svh",
-        "rvv_backend_dispatch.svh",
-        "rvv_backend_fma.svh",
-        "rvv_backend_pmtrdt.svh",
         "rvv_backend.svh",
-        "rvv_backend_sva.svh"
+        "rvv_backend_alu.svh",
+        "rvv_backend_config.svh",
+        "rvv_backend_define.svh",
+        "rvv_backend_dispatch.svh",
+        "rvv_backend_div.svh",
+        "rvv_backend_falu.svh",
+        "rvv_backend_fma.svh",
+        "rvv_backend_opcode.svh",
+        "rvv_backend_pmtrdt.svh",
+        "rvv_backend_sva.svh",
     ],
     visibility = ["//visibility:public"],
 )

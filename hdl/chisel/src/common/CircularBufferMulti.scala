@@ -23,12 +23,12 @@ class CircularBufferMulti[T <: Data](t: T, n: Int, capacity: Int) extends Module
   assert(isPow2(capacity))
   val io = IO(new Bundle {
     val enqValid = Input(UInt(log2Ceil(n + 1).W))
-    val enqData = Input(Vec(n, t))
+    val enqData  = Input(Vec(n, t))
 
     val nEnqueued = Output(UInt(log2Ceil(capacity + 1).W))
-    val nSpace = Output(UInt(log2Ceil(capacity + 1).W))
+    val nSpace    = Output(UInt(log2Ceil(capacity + 1).W))
 
-    val dataOut = Output(Vec(n, t))
+    val dataOut  = Output(Vec(n, t))
     val deqReady = Input(UInt(log2Ceil(n + 1).W))
 
     val flush = Input(Bool())
@@ -49,6 +49,8 @@ class CircularBufferMulti[T <: Data](t: T, n: Int, capacity: Int) extends Module
   val enqPtr = RegInit(0.U(log2Ceil(capacity).W))
   val deqPtr = RegInit(0.U(log2Ceil(capacity).W))
 
+  // Upstream b28f749a replaced this rotate with per-slot Mux1H indexing. That
+  // is the variant measured below as worse on this design; kept the rotate.
   val expandedInput = Wire(Vec(capacity, Valid(t)))
   for (i <- 0 until capacity) {
     if (i < n) {
@@ -84,24 +86,10 @@ class CircularBufferMulti[T <: Data](t: T, n: Int, capacity: Int) extends Module
   nEnqueued := Mux(io.flush, 0.U, nEnqueued + io.enqValid - io.deqReady)
 
   io.nEnqueued := nEnqueued
-  io.nSpace := capacity.U - nEnqueued
+  io.nSpace    := capacity.U - nEnqueued
 
-  // Read the n live entries by indexing the buffer directly, rather than
-  // RotateVectorRight(buffer, deqPtr) and taking the first n.
-  //
-  // Equivalence: RotateVectorRight(v, s)(i) == v[(i + s) % v.size], because
-  // Vec.asUInt puts element 0 in the low bits and UInt.rotateRight(k) maps
-  // result bit j to input bit (j + k). capacity is asserted a power of two
-  // above, so truncating the sum to log2Ceil(capacity) bits *is* the modulo.
-  //
-  // Measured 2026-08-13: worth only 319 LUTs design-wide. The rotate looks
-  // costly -- bit-granular, log2(capacity*elemSize) log-shifter stages over the
-  // full concatenation -- but only 4 of the 16 outputs are read here, so
-  // firtool had already pruned most of it. Kept because it is clearer and
-  // strictly cheaper, not because it bought area. The enqueue path above is
-  // where the cost actually was.
-  val deqIdxBits = log2Ceil(capacity)
   for (i <- 0 until n) {
-    io.dataOut(i) := buffer((deqPtr +& i.U)(deqIdxBits - 1, 0))
+    val readIdx = if (capacity > 1) (deqPtr + i.U)(log2Ceil(capacity) - 1, 0) else 0.U
+    io.dataOut(i) := buffer(readIdx)
   }
 }

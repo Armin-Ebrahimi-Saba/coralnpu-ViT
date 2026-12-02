@@ -18,47 +18,49 @@ import chisel3._
 import chisel3.util._
 import scala.collection.mutable.StringBuilder
 
+import bus.TLULParameters
+
 object MemoryRegionType extends ChiselEnum {
-  val IMEM = Value
-  val DMEM = Value
+  val IMEM       = Value
+  val DMEM       = Value
   val Peripheral = Value
-  val External = Value
+  val External   = Value
 }
 
 class MemoryRegion(
   val memStart: Int,
   val memSize: Int,
-  val memType: MemoryRegionType.Type,
+  val memType: MemoryRegionType.Type
 ) {
 
-def contains(addr: UInt): Bool = {
-  val addrWidth = addr.getWidth.W
-  (addr >= memStart.U(addrWidth)) && (addr < memStart.U(addrWidth) + memSize.U(addrWidth))
-}
+  def contains(addr: UInt): Bool = {
+    val addrWidth = addr.getWidth.W
+    (addr >= memStart.U(addrWidth)) && (addr < memStart.U(addrWidth) + memSize.U(addrWidth))
+  }
 
 }
 
 object MemoryRegions {
   val default = Seq(
-    new MemoryRegion(0x0000000, 0x00002000, MemoryRegionType.IMEM), // ITCM
-    new MemoryRegion(0x0010000, 0x00008000, MemoryRegionType.DMEM), // DTCM
-    new MemoryRegion(0x0030000, 0x00001000, MemoryRegionType.Peripheral), // CSR
+    new MemoryRegion(0x0000000, 0x00002000, MemoryRegionType.IMEM),      // ITCM
+    new MemoryRegion(0x0010000, 0x00008000, MemoryRegionType.DMEM),      // DTCM
+    new MemoryRegion(0x0030000, 0x00001000, MemoryRegionType.Peripheral) // CSR
   )
   def highmem(itcmSizeKBytes: Int, dtcmSizeKBytes: Int) = Seq(
     // The DTCM and CSR base addresses are deliberately offset in `highmem`
     // to allow for varying size up to 1MB without affecting existing memory base addresses
     new MemoryRegion(0x00000000, itcmSizeKBytes * 1024, MemoryRegionType.IMEM), // ITCM
     new MemoryRegion(0x00100000, dtcmSizeKBytes * 1024, MemoryRegionType.DMEM), // DTCM
-    new MemoryRegion(0x00200000, 0x00001000, MemoryRegionType.Peripheral), // CSR
+    new MemoryRegion(0x00200000, 0x00001000, MemoryRegionType.Peripheral)       // CSR
   )
 }
 
 object Parameters {
-  val itcmSizeKBytesDefault = 8     // default itcm size for current IP design
-  val dtcmSizeKBytesDefault = 32    // default dtcm size for current IP design
+  val itcmSizeKBytesDefault = 8  // default itcm size for current IP design
+  val dtcmSizeKBytesDefault = 32 // default dtcm size for current IP design
   val itcmSizeKBytesHighmem = 1024
   val dtcmSizeKBytesHighmem = 1024
-  def apply(): Parameters = {
+  def apply(): Parameters   = {
     return new Parameters()
   }
   def apply(m: Seq[MemoryRegion]): Parameters = {
@@ -66,14 +68,32 @@ object Parameters {
   }
 }
 
-class Parameters(var m: Seq[MemoryRegion] = Seq(), val hartId: Int = 0) {
+class Parameters(var m: Seq[MemoryRegion] = Seq(), val hartId: Int = 0, var xlen: Int = 32) {
+  require(xlen == 32 || xlen == 64, s"Invalid xlen: $xlen. Only 32 or 64 are supported.")
+
   // Machine.
-  val programCounterBits = 32
-  val instructionBits = 32
-  val instructionLanes = 4
+  def programCounterBits = xlen
+  val instructionBits    = 32
+  val instructionLanes   = 4
 
   // Enable extra logic for verification purposes.
   var enableVerification = false
+
+  // TODO: It might seem intuitive to couple exposeDebugPorts and
+  // enableVerification, as debug ports are only needed for verification.
+  // However, coupling them is not trivial because enableVerification also
+  // enables the full Retirement Buffer (ROB) tracking mode (mini = false).
+  // Under configurations with RVV disabled but Float enabled (like core_mini_axi_sim),
+  // the full ROB mode has hardware bugs/hangs (e.g. vector store waits and reset
+  // oscillations). We still need the debug ports exposed for these targets to
+  // generate instruction traces for riscv-dv co-simulation, but we must run
+  // the ROB in mini mode (enableVerification = false) to avoid the hangs.
+  // Thus, we keep these parameters decoupled.
+  // Expose the debug/trace ports at the module boundary.
+  var rawExposeDebugPorts = false
+
+  // Expose ports if explicitly requested, or automatically if full verification is enabled.
+  def shouldExposeDebugPorts: Boolean = { rawExposeDebugPorts || enableVerification }
 
   // Enable RVV. This conforms to the RVV1.0 specification.
   var enableRvv = false
@@ -91,87 +111,137 @@ class Parameters(var m: Seq[MemoryRegion] = Seq(), val hartId: Int = 0) {
   // needs threading through Parameters per target rather than flipping here.
   val rvvVlen = 64
   def rvvVlenb: Int = { rvvVlen / 8 }
+  // indexing a single byte within one vector register
+  def rvvByteIndexWidth: Int = log2Ceil(rvvVlenb)
+  // Number of retirement lanes from RVV core (4 in synthesis, 6 in verification with decoder retirement)
+  def rvvRetireLanes: Int = if (enableVerification) instructionLanes + 2 else instructionLanes
+
+  // Enable VME (Zvt) non-tile state and mset* instructions. Requires enableRvv.
+  var enableVme  = false
+  val vmeTeRatio = 8
+  def vmeTe: Int = { rvvVlen / vmeTeRatio }
 
   def useRetirementBuffer: Boolean = { enableVerification }
 
   // Scalar Floating point
-  var enableFloat = false
+  var enableFloat      = false
+  var enableZfbfmin    = false
+  var enableVectorBf16 = false
   // Use the Div/Sqrt module from PULP instead of E906.
   // It is smaller, but has small rounding errors.
   val floatPulpDivsqrt = 0
 
-  // Retirement buffer
-  val floatRegfileBaseAddr = 32
-  val rvvRegfileBaseAddr = 64
-  val rvvRegCount = 32
-  val retirementBufferSize = 8
+  val scalarRegCount                = 32
+  val scalarRegCountWidth           = log2Ceil(scalarRegCount)
+  val floatRegCount                 = 32
+  val floatRegfileBaseAddr          = 32
+  val floatRegCountWidth            = log2Ceil(floatRegCount)
+  val rvvRegfileBaseAddr            = 64
+  val rvvRegCount                   = 32
+  val rvvRegCountWidth              = log2Ceil(rvvRegCount)
+  val retirementBufferSize          = 16
+  val retirementLanes               = 8
   def retirementBufferIdxWidth: Int = {
-    val scalarRegCount = 32
-    val floatRegCount = (if (enableFloat) { 32 } else { 0 })
+    val activeFloatRegCount = (if (enableFloat) { floatRegCount }
+                               else { 0 })
     // +2 is for the "no write" and "store" dummy registers.
-    log2Ceil(scalarRegCount + floatRegCount + rvvRegCount + 2)
+    log2Ceil(scalarRegCount + activeFloatRegCount + rvvRegCount + 2)
   }
 
   // L0ICache Fetch unit.
-  var enableFetchL0 = true
+  var enableFetchL0   = true
   val fetchCacheBytes = 1024
 
+  // Enable instruction fetch via AXI master port (fallback for execution outside ITCM)
+  var enableAxiInstructionFetch = true
+
   // Scalar Core Fetch bus.
-  val fetchAddrBits = 32   // do not change
-  var fetchDataBits = 256  // do not change
+  def fetchAddrBits        = programCounterBits // do not change
+  var fetchDataBits        = 256                // do not change
   def fetchInstrSlots: Int = {
-    assert(fetchDataBits % 32 == 0)
+    assert(fetchDataBits   % 32 == 0)
     assert(instructionBits % 32 == 0)
-    assert(fetchDataBits % instructionBits == 0)
+    assert(fetchDataBits   % instructionBits == 0)
     fetchDataBits / instructionBits
   }
 
   // Scalar Core Load Store Unit bus.
-  val lsuAddrBits = 32  // do not change
-  var lsuDataBits = 256
-  def lsuDataBytes: Int = { lsuDataBits / 8 }
+  def lsuAddrBits         = programCounterBits // do not change
+  var lsuDataBits         = 256
+  def lsuDataBytes: Int   = { lsuDataBits / 8 }
   val lsuDelayPipelineLen = 1
-  def dbusSize: Int = { log2Ceil(lsuDataBits / 8) + 1 }
+  // When increasing bus width, this can be limited to improve timing.
+  val lsuStrictWindowBytes = lsuDataBytes
+  def dbusSize             = log2Ceil(lsuDataBytes + 1)
+  def dbusOffsetBits       = log2Ceil(lsuDataBytes)
+  def dbusRowAddrBits      = lsuAddrBits - dbusOffsetBits
 
   // TCM Size Configuration
   var itcmSizeKBytes = Parameters.itcmSizeKBytesDefault
   var dtcmSizeKBytes = Parameters.dtcmSizeKBytesDefault
 
   // [Internal] L1ICache interface.
-  val l1islots = 256
-  val l1iassoc = 4
-  val axi0IdBits = 4  // (1x banks, 4 bits unused)
-  val axi0AddrBits = 32
+  val l1islots          = 256
+  val l1iassoc          = 4
+  val axi0IdBits        = 4 // (1x banks, 4 bits unused)
+  def axi0AddrBits      = xlen
   def axi0DataBits: Int = { fetchDataBits }
 
   // [Internal] L1DCache interface.
-  val l1dslots = 256  // (x2 banks)
-  val axi1IdBits = 4  // (x2 banks, 3 bits unused)
-  val axi1AddrBits = 32
+  val l1dslots          = 256 // (x2 banks)
+  val l1dassoc          = 4
+  val axi1IdBits        = 4   // (x2 banks, 3 bits unused)
+  def axi1AddrBits      = xlen
   def axi1DataBits: Int = { lsuDataBits }
 
   // [Internal] TCM[Vector,Scalar] interface.
-  var axi2IdBits = 6
-  val axi2AddrBits = 32
-  def axi2DataBits: Int = { lsuDataBits } // vectorBits
+  var axi2IdBits         = 6
+  def axi2AddrBits       = xlen
+  def axi2DataBits: Int  = { lsuDataBits } // vectorBits
   def axi2DataBytes: Int = { axi2DataBits / 8 }
 
   // If set, itcmMemoryFile should contain a path to a Verilog mem file.
   // NB: Only used by CoreAxi
   val itcmMemoryFile = ""
 
-  val csrInCount = 13
+  val csrInCount  = 13
   val csrOutCount = 9
+
+  def toTLUL(): TLULParameters = {
+    new TLULParameters(
+      dataBits = axi2DataBits,
+      addrBits = axi2AddrBits,
+      idBits = axi2IdBits
+    )
+  }
+
+  def augmentId(extraBits: Int): Parameters = {
+    val newP = new Parameters(m, hartId, xlen)
+    newP.enableVerification = this.enableVerification
+    newP.rawExposeDebugPorts = this.rawExposeDebugPorts
+    newP.enableRvv = this.enableRvv
+    newP.enableFloat = this.enableFloat
+    newP.enableZfbfmin = this.enableZfbfmin
+    newP.enableVectorBf16 = this.enableVectorBf16
+    newP.enableFetchL0 = this.enableFetchL0
+    newP.enableAxiInstructionFetch = this.enableAxiInstructionFetch
+    newP.fetchDataBits = this.fetchDataBits
+    newP.lsuDataBits = this.lsuDataBits
+    newP.itcmSizeKBytes = this.itcmSizeKBytes
+    newP.dtcmSizeKBytes = this.dtcmSizeKBytes
+    newP.axi2IdBits = this.axi2IdBits + extraBits
+    newP
+  }
 }
 
 import scala.reflect.runtime.{universe => ru}
 object EmitParametersHeader {
   def apply(p: Parameters): String = {
-    val mirror = ru.runtimeMirror(ru.getClass.getClassLoader)
+    val mirror         = ru.runtimeMirror(ru.getClass.getClassLoader)
     val instanceMirror = mirror.reflect(p)
-    val symbol = instanceMirror.symbol
-    val typeSym = symbol.toType
-    val fields = typeSym.decls.collect {
+    val symbol         = instanceMirror.symbol
+    val typeSym        = symbol.toType
+    val fields         = typeSym.decls.collect {
       case t: (ru.TermSymbol @unchecked) if t.isVal || t.isVar => t
     }
 
@@ -183,22 +253,32 @@ object EmitParametersHeader {
     builder = builder.append("\n")
     fields.foreach { x =>
       val fieldMirror = instanceMirror.reflectField(x.asTerm)
-      val fieldType = x.asTerm.typeSignature
-      val value = fieldMirror.get
-      val ctype = fieldType match {
-        case t if t =:= ru.typeOf[Int] => Some("int")
+      val fieldType   = x.asTerm.typeSignature
+      val value       = fieldMirror.get
+      val ctype       = fieldType match {
+        case t if t =:= ru.typeOf[Int]     => Some("int")
         case t if t =:= ru.typeOf[Boolean] => Some("bool")
-        case _ => None
+        case _                             => None
       }
       if (ctype != None) {
         builder = builder.append(s"#define KP_${x.name} ${value}\n")
       }
     }
-    // TODO(atv): See if we can improve the reflection above to execute
-    // the methods for our dynamic parameters.
-    builder = builder.append(s"#define KP_dbusSize ${p.dbusSize}\n")
-    builder = builder.append(s"#define KP_useRetirementBuffer ${p.useRetirementBuffer}\n")
-    builder = builder.append(s"#define KP_retirementBufferIdxWidth ${p.retirementBufferIdxWidth}\n")
+    val dynamicDefines = Seq(
+      ("programCounterBits", p.programCounterBits),
+      ("fetchAddrBits", p.fetchAddrBits),
+      ("lsuAddrBits", p.lsuAddrBits),
+      ("axi0AddrBits", p.axi0AddrBits),
+      ("axi1AddrBits", p.axi1AddrBits),
+      ("axi2AddrBits", p.axi2AddrBits),
+      ("dbusSize", p.dbusSize),
+      ("useRetirementBuffer", p.useRetirementBuffer),
+      ("retirementBufferIdxWidth", p.retirementBufferIdxWidth),
+      ("exposeDebugPorts", p.shouldExposeDebugPorts)
+    )
+    dynamicDefines.foreach { case (name, value) =>
+      builder = builder.append(s"#define KP_${name} ${value}\n")
+    }
     builder = builder.append("#endif\n")
     builder.result()
   }

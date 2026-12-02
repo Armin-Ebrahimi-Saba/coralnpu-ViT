@@ -39,6 +39,8 @@ filesets:
       - check_pin_assignments.tcl: { file_type: user, copyto: check_pin_assignments.tcl }
       - vivado_pre_opt_hooks.tcl: { file_type: user, copyto: vivado_pre_opt_hooks.tcl }
       - pblock_u_isp.tcl: { file_type: user, copyto: pblock_u_isp.tcl }
+      - pblock_u_ddr.tcl: { file_type: user, copyto: pblock_u_ddr.tcl }
+
 
 parameters:
   ClockFrequencyMhz:
@@ -79,6 +81,11 @@ parameters:
   DtcmSizeKBytes:
     datatype: int
     description: "DTCM size in KBytes"
+    default: 32
+    paramtype: vlogparam
+  AddrWidth:
+    datatype: int
+    description: "Address width in bits"
     default: 32
     paramtype: vlogparam
   USE_GENERIC:
@@ -126,6 +133,7 @@ targets:
       - EnableAutoboot
       - ItcmSizeKBytes
       - DtcmSizeKBytes
+      - AddrWidth
       - USE_GENERIC=true
       - FPGA_XILINX=true
       - TB_SUPPORT=true

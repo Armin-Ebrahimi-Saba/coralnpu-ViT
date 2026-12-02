@@ -12,9 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-package(default_visibility = ["//visibility:public"])
+load("//rules:coralnpu_v2.bzl", "collect_coralnpu_elfs", "coralnpu_v2_binary")
 
-load("//rules:coralnpu_v2.bzl", "coralnpu_v2_binary")
+package(default_visibility = ["//visibility:public"])
 
 coralnpu_v2_binary(
     name = "coralnpu_v2_hello_world_add_floats",
@@ -26,3 +26,4 @@ coralnpu_v2_binary(
     srcs = ["rvv_add_intrinsic.cc"],
 )
 
+collect_coralnpu_elfs()

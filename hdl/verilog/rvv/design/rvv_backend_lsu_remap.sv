@@ -15,6 +15,7 @@ module rvv_backend_lsu_remap
   pop_lsu_res,
   result_valid,
   result,
+  ff_tail_index,
   result_ready,
   trap_valid_rmp2rob,
   trap_rob_entry_rmp2rob,
@@ -33,9 +34,10 @@ module rvv_backend_lsu_remap
   output  logic           [`NUM_LSU-1:0]  pop_lsu_res;
 
   // submit LSU result to ROB
-  output  logic           [`NUM_LSU-1:0]  result_valid;
-  output  PU2ROB_t        [`NUM_LSU-1:0]  result;
-  input   logic           [`NUM_LSU-1:0]  result_ready;
+  output  logic           [`NUM_LSU-1:0]                    result_valid;
+  output  PU2ROB_t        [`NUM_LSU-1:0]                    result;
+  output  logic           [`NUM_LSU-1:0][$clog2(`VLENB):0]  ff_tail_index;  
+  input   logic           [`NUM_LSU-1:0]                    result_ready;
 
   // submit trap to ROB
   output  logic                           trap_valid_rmp2rob;
@@ -54,8 +56,8 @@ module rvv_backend_lsu_remap
   generate
     for(i=0;i<`NUM_LSU;i++) begin: RES_VALID
       assign result_valid[i] = mapinfo_valid[i]&lsu_res_valid[i]&mapinfo[i].valid&(!lsu_res[i].trap_valid)&(
-                               (mapinfo[i].lsu_class==IS_LOAD) & lsu_res[i].uop_lsu2rvv.vregfile_write_valid || 
-                               (mapinfo[i].lsu_class==IS_STORE) & lsu_res[i].uop_lsu2rvv.lsu_vstore_last);
+                               (!mapinfo[i].lsu_is_store) & lsu_res[i].uop_lsu2rvv.vregfile_write_valid || 
+                                (mapinfo[i].lsu_is_store) & lsu_res[i].uop_lsu2rvv.lsu_vstore_last);
     end
   endgenerate
 
@@ -67,13 +69,14 @@ module rvv_backend_lsu_remap
       `endif
         assign result[i].rob_entry = mapinfo[i].rob_entry;
         assign result[i].w_data    = lsu_res[i].uop_lsu2rvv.vregfile_write_data;
-        assign result[i].w_valid   = (mapinfo[i].lsu_class==IS_LOAD)&
+        assign result[i].w_valid   = (!mapinfo[i].lsu_is_store)&
                                      lsu_res[i].uop_lsu2rvv.vregfile_write_valid&
                                      (lsu_res[i].uop_lsu2rvv.vregfile_write_addr==mapinfo[i].vregfile_write_addr);
         assign result[i].vsaturate = 'b0;
       `ifdef ZVE32F_ON
         assign result[i].fpexp     = 'b0;
       `endif
+        assign ff_tail_index[i]    = lsu_res[i].uop_lsu2rvv.ff_tail_index;
     end
   endgenerate
 

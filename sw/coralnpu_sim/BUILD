@@ -26,7 +26,7 @@ pybind_extension(
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/status:statusor",
-        "@coralnpu_mpact//sim:coralnpu_v2_simulator",
+        "@coralnpu_mpact//sim:coralnpu_simulator",
         "@pybind11_abseil//pybind11_abseil:status_casters",
     ],
 )
@@ -56,6 +56,7 @@ py_test(
     name = "coralnpu_v2_sim_test",
     srcs = ["coralnpu_v2_sim_test.py"],
     data = [
+        "//tests/cocotb/rvv:vrgather_test",
         "//tests/cocotb/rvv/arithmetics:rvv_add_int8_m1",
         "//tests/verilator_sim:htif_semihosting_test",
     ],

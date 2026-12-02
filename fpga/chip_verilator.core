@@ -82,6 +82,11 @@ parameters:
     description: "DTCM size in KBytes"
     default: 32
     paramtype: vlogparam
+  AddrWidth:
+    datatype: int
+    description: "Address width in bits"
+    default: 32
+    paramtype: vlogparam
 
 targets:
   default: &default_target
@@ -103,13 +108,14 @@ targets:
       - EnableAutoboot
       - ItcmSizeKBytes
       - DtcmSizeKBytes
+      - AddrWidth
     tools:
       verilator:
         mode: cc
         verilator_options:
           - '--trace'
           - '--trace-fst'
-          - '-CFLAGS "-DTOPLEVEL_NAME=chip_verilator -std=c++17 -Wall -DVM_TRACE_FMT_FST"'
+          - '-CFLAGS "-DTOPLEVEL_NAME=chip_verilator -Wall -DVM_TRACE_FMT_FST"'
           - '-LDFLAGS "-lelf -lutil"'
           - '-Wall'
           - '-Wno-fatal'

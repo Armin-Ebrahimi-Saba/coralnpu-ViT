@@ -118,6 +118,7 @@ void CoreMiniAxi_tb::Connect() {
   core_->io_te(io_te);
   core_->io_boot_addr(io_boot_addr);
 
+#if KP_exposeDebugPorts
   core_->io_debug_en(debug_io_.en);
   core_->io_debug_cycles(debug_io_.cycles);
   core_->io_debug_addr_0(debug_io_.addr_0);
@@ -199,10 +200,11 @@ void CoreMiniAxi_tb::Connect() {
   core_->io_debug_rb_inst_##x##_bits_data(debug_io_.rb_inst_##x##_bits_data); \
   core_->io_debug_rb_inst_##x##_bits_trap(debug_io_.rb_inst_##x##_bits_trap); \
   BIND_RB_DEBUG_IO_VECS_8(x)
-  REPEAT(BIND_RB_DEBUG_IO, KP_retirementBufferSize);
+  REPEAT(BIND_RB_DEBUG_IO, KP_retirementLanes);
 #undef BIND_RB_DEBUG_IO
 #undef BIND_RB_DEBUG_IO_VECS_8
 #undef BIND_RB_DEBUG_IO_VEC
+#endif
   core_->io_dm_req_valid(dm_io_.req_valid);
   core_->io_dm_req_ready(dm_io_.req_ready);
   core_->io_dm_req_bits_address(dm_io_.req_bits_address);
@@ -306,13 +308,13 @@ void CoreMiniAxi_tb::Connect() {
 
 absl::Status CoreMiniAxi_tb::LoadElfSync(const std::string& file_name) {
   CHECK_OK(LoadElfAsync(file_name));
-  absl::MutexLock lock(&transfer_queue_mtx_);
+  absl::MutexLock lock(transfer_queue_mtx_);
   transfer_queue_cv_.Wait(&transfer_queue_mtx_);
   return absl::OkStatus();
 }
 
 absl::Status CoreMiniAxi_tb::LoadElfAsync(const std::string& file_name) {
-  absl::MutexLock lock(&transfer_queue_mtx_);
+  absl::MutexLock lock(transfer_queue_mtx_);
   int fd = open(file_name.c_str(), 0);
   CHECK(fd > 0);
   struct stat sb;
@@ -322,57 +324,50 @@ absl::Status CoreMiniAxi_tb::LoadElfAsync(const std::string& file_name) {
   CHECK(file_data != MAP_FAILED);
   close(fd);
 
-  uint32_t elf_magic = 0x464c457f;
   uint8_t* data8 = reinterpret_cast<uint8_t*>(file_data);
-  if (memcmp(file_data, &elf_magic, sizeof(elf_magic)) == 0) {
+  if (std::memcmp(file_data, ELFMAG, SELFMAG) == 0) {
     std::vector<DataTransfer> elf_transfers;
-    const Elf32_Ehdr* elf_header = reinterpret_cast<Elf32_Ehdr*>(file_data);
-    auto entry_point = elf_header->e_entry;
-    // Reserve space for write+read+expect for each section, and one additional
-    // for the entry point CSR.
-    elf_transfers.reserve(3 * elf_header->e_phnum + 1);
-    ::LoadElf(data8,
-              [this, &elf_transfers](void* dest, const void* src, size_t count) {
-                uint64_t addr = reinterpret_cast<uint64_t>(dest);
-                uint32_t itcm_size = KP_itcmSizeKBytes * 1024;
-                uint32_t dtcm_size = KP_dtcmSizeKBytes * 1024;
-                uint32_t dtcm_base = (KP_itcmSizeKBytes == 8 && KP_dtcmSizeKBytes == 32) ? 0x10000 : 0x100000;
-                bool in_tcm = (addr < itcm_size) || (addr >= dtcm_base && addr < dtcm_base + dtcm_size);
+    uint64_t entry_point = ::LoadElf(data8, [this, &elf_transfers](void *dest, const void *src,
+                                                                   size_t count) {
+      uint64_t addr      = reinterpret_cast<uint64_t>(dest);
+      uint32_t itcm_size = KP_itcmSizeKBytes * 1024;
+      uint32_t dtcm_size = KP_dtcmSizeKBytes * 1024;
+      uint32_t dtcm_base = (KP_itcmSizeKBytes == 8 && KP_dtcmSizeKBytes == 32) ? 0x10000 : 0x100000;
+      bool in_tcm = (addr < itcm_size) || (addr >= dtcm_base && addr < dtcm_base + dtcm_size);
 
-                bool use_backdoor = this->backdoor_load_;
-                if (use_backdoor && in_tcm) {
-                  this->BackdoorLoad(addr, reinterpret_cast<const uint8_t*>(src), count);
-                } else {
-                  elf_transfers.push_back(utils::Write(
-                      reinterpret_cast<uint64_t>(dest),
-                      reinterpret_cast<uint8_t*>(const_cast<void*>(src)), count));
-                  elf_transfers.push_back(
-                      utils::Read(reinterpret_cast<uint64_t>(dest), count));
-                  elf_transfers.push_back(utils::Expect(
-                      reinterpret_cast<uint8_t*>(const_cast<void*>(src)), count));
-                }
-                return dest;
-              });
+      bool use_backdoor = this->backdoor_load_;
+      if (use_backdoor && in_tcm) {
+        this->BackdoorLoad(addr, reinterpret_cast<const uint8_t *>(src), count);
+      } else {
+        elf_transfers.push_back(utils::Write(reinterpret_cast<uint64_t>(dest),
+                                             reinterpret_cast<uint8_t *>(const_cast<void *>(src)),
+                                             count));
+        elf_transfers.push_back(utils::Read(reinterpret_cast<uint64_t>(dest), count));
+        elf_transfers.push_back(
+            utils::Expect(reinterpret_cast<uint8_t *>(const_cast<void *>(src)), count));
+      }
+      return dest;
+    });
     elf_transfers.push_back(utils::Write(
       csr_addr_ + 0x4, reinterpret_cast<uint8_t*>(&entry_point), sizeof(entry_point)
     ));
     transfer_queue_.push(
         std::make_unique<TrafficDesc>(utils::merge(elf_transfers)));
-    uint32_t tohost;
+    uint64_t tohost;
     if (::LookupSymbol(data8, "tohost", &tohost)) {
       // NB: This alignment requirement is to simplify the watchpoint implementation.
-      CHECK((tohost & 0xFFFFFFF0L) == tohost);
+      CHECK((tohost & 0xFULL) == 0);
       tohost_addr_ = tohost;
     }
-    uint32_t tohost_ready;
+    uint64_t tohost_ready;
     if (::LookupSymbol(data8, "tohost_ready", &tohost_ready)) {
       tohost_ready_addr_ = tohost_ready;
     }
-    uint32_t fromhost;
+    uint64_t fromhost;
     if (::LookupSymbol(data8, "fromhost", &fromhost)) {
       fromhost_addr_ = fromhost;
     }
-    uint32_t fromhost_ready;
+    uint64_t fromhost_ready;
     if (::LookupSymbol(data8, "fromhost_ready", &fromhost_ready)) {
       fromhost_ready_addr_ = fromhost_ready;
     }
@@ -389,13 +384,13 @@ absl::Status CoreMiniAxi_tb::LoadElfAsync(const std::string& file_name) {
 
 absl::Status CoreMiniAxi_tb::ClockGateSync(bool enable) {
   CHECK_OK(ClockGateAsync(enable));
-  absl::MutexLock lock(&transfer_queue_mtx_);
+  absl::MutexLock lock(transfer_queue_mtx_);
   transfer_queue_cv_.Wait(&transfer_queue_mtx_);
   return absl::OkStatus();
 }
 
 absl::Status CoreMiniAxi_tb::ClockGateAsync(bool enable) {
-  absl::MutexLock lock(&transfer_queue_mtx_);
+  absl::MutexLock lock(transfer_queue_mtx_);
   uint8_t enable8 = enable ? 3 : 1;
   uint8_t enable_[4] = { enable8, 0, 0, 0 };;
   transfer_queue_.push(
@@ -408,13 +403,13 @@ absl::Status CoreMiniAxi_tb::ClockGateAsync(bool enable) {
 
 absl::Status CoreMiniAxi_tb::ResetSync(bool enable) {
   CHECK_OK(ResetAsync(enable));
-  absl::MutexLock lock(&transfer_queue_mtx_);
+  absl::MutexLock lock(transfer_queue_mtx_);
   transfer_queue_cv_.Wait(&transfer_queue_mtx_);
   return absl::OkStatus();
 }
 
 absl::Status CoreMiniAxi_tb::ResetAsync(bool enable) {
-  absl::MutexLock lock(&transfer_queue_mtx_);
+  absl::MutexLock lock(transfer_queue_mtx_);
   uint8_t enable8 = enable ? 1 : 0;
   uint8_t enable_[4] = { enable8, 0, 0, 0 };;
   transfer_queue_.push(
@@ -427,13 +422,13 @@ absl::Status CoreMiniAxi_tb::ResetAsync(bool enable) {
 
 absl::Status CoreMiniAxi_tb::CheckStatusSync() {
   CHECK_OK(CheckStatusAsync());
-  absl::MutexLock lock(&transfer_queue_mtx_);
+  absl::MutexLock lock(transfer_queue_mtx_);
   transfer_queue_cv_.Wait(&transfer_queue_mtx_);
   return absl::OkStatus();
 }
 
 absl::Status CoreMiniAxi_tb::CheckStatusAsync() {
-  absl::MutexLock lock(&transfer_queue_mtx_);
+  absl::MutexLock lock(transfer_queue_mtx_);
   transfer_queue_.push(std::make_unique<TrafficDesc>(utils::merge(
       std::vector<DataTransfer>({utils::Read(csr_addr_ + 0x8, 4),
                                  utils::Expect(DATA(1, 0, 0, 0), 4)}))));
@@ -461,7 +456,7 @@ void CoreMiniAxi_tb::TraceInstructions() {
     tracer_.TraceInstructionRaw(pc, inst, idx, data_vec, trap); \
   } \
 } while (0);
-REPEAT(TRACE_INSTRUCTION, KP_retirementBufferSize);
+  REPEAT(TRACE_INSTRUCTION, KP_retirementLanes);
 #undef TRACE_INSTRUCTION
 }
 
@@ -829,7 +824,7 @@ void CoreMiniAxi_tb::tohost_reader_thread() {
 void CoreMiniAxi_tb::posedge() {
   const bool core_io_dbus_valid = debug_io_.dbus_valid;
   const bool core_io_dbus_write = debug_io_.dbus_bits_write;
-  const uint32_t core_io_dbus_addr = debug_io_.dbus_bits_addr.read().get_word(0);
+  const uint64_t core_io_dbus_addr = debug_io_.dbus_bits_addr.read().to_uint64();
 
   // If we have tohost_ready, trigger only when it's written with 1.
   if (tohost_ready_addr_.has_value() && core_io_dbus_valid && core_io_dbus_write && (core_io_dbus_addr == tohost_ready_addr_.value())) {
@@ -893,7 +888,7 @@ void CoreMiniAxi_tb::posedge() {
 
 
   if (!transfer_in_progress_) {
-    absl::MutexLock lock(&transfer_queue_mtx_);
+    absl::MutexLock lock(transfer_queue_mtx_);
     if (!transfer_queue_.empty()) {
       ITrafficDesc* transfer = transfer_queue_.front().get();
       tg_.addTransfers(transfer, 0, CoreMiniAxi_tb::axi_transaction_done_cb);
@@ -905,13 +900,13 @@ void CoreMiniAxi_tb::posedge() {
 void CoreMiniAxi_tb::EnqueueTransactionSync(
     std::vector<DataTransfer> transfers) {
   EnqueueTransactionAsync(transfers);
-  absl::MutexLock lock(&transfer_queue_mtx_);
+  absl::MutexLock lock(transfer_queue_mtx_);
   transfer_queue_cv_.Wait(&transfer_queue_mtx_);
 }
 
 void CoreMiniAxi_tb::EnqueueTransactionAsync(
     std::vector<DataTransfer> transfers) {
-  absl::MutexLock lock_(&transfer_queue_mtx_);
+  absl::MutexLock lock_(transfer_queue_mtx_);
   transfer_queue_.push(std::make_unique<TrafficDesc>(utils::merge(transfers)));
 }
 
@@ -922,7 +917,7 @@ void CoreMiniAxi_tb::axi_transaction_done_cb(TLMTrafficGenerator* gen,
 
 void CoreMiniAxi_tb::axi_transaction_done_cb_(TLMTrafficGenerator* gen,
                                               int threadId) {
-  absl::MutexLock lock(&transfer_queue_mtx_);
+  absl::MutexLock lock(transfer_queue_mtx_);
   CHECK(!transfer_queue_.empty());
   transfer_queue_.pop();
   transfer_in_progress_ = false;

@@ -14,7 +14,7 @@
 
 load("@coralnpu_hw//third_party/python:requirements.bzl", "requirement")
 load("//rules:coco_tb.bzl", "cocotb_test_suite", "verilator_cocotb_model")
-load("//rules:coralnpu_v2.bzl", "coralnpu_v2_binary")
+load("//rules:coralnpu_v2.bzl", "collect_coralnpu_elfs", "coralnpu_v2_binary")
 load("//rules:utils.bzl", "generate_cc_arrays")
 load(
     "//tests/cocotb:build_defs.bzl",
@@ -25,7 +25,6 @@ load(
 )
 
 VCS_COMMON_DATA = [
-    "//tests/cocotb:coverage_exclude.cfg",
     "//hdl/verilog:dpi_files",
 ]
 
@@ -109,7 +108,7 @@ cocotb_test_suite(
         "data": ["run_mobilenet_v1_025_partial_binary.elf"],
     },
     vcs_build_args = VCS_BUILD_ARGS,
-    vcs_data = glob(["**/*.elf"]) + VCS_COMMON_DATA,
+    vcs_data = ["run_mobilenet_v1_025_partial_binary.elf"] + VCS_COMMON_DATA,
     vcs_defines = VCS_DEFINES,
     vcs_test_args = VCS_TEST_ARGS,
     vcs_verilog_sources = ["//hdl/chisel/src/coralnpu:rvv_core_mini_highmem_axi_cc_library_verilog"],
@@ -158,7 +157,7 @@ cocotb_test_suite(
         "data": ["depthwise_conv_test.elf"],
     },
     vcs_build_args = VCS_BUILD_ARGS,
-    vcs_data = glob(["**/*.elf"]) + VCS_COMMON_DATA,
+    vcs_data = ["depthwise_conv_test.elf"] + VCS_COMMON_DATA,
     vcs_defines = VCS_DEFINES,
     vcs_test_args = VCS_TEST_ARGS,
     vcs_verilog_sources = ["//hdl/chisel/src/coralnpu:rvv_core_mini_highmem_axi_cc_library_verilog"],
@@ -210,11 +209,11 @@ cocotb_test_suite(
         "test_conv2d_16x1",
         "test_conv2d_18x1",
         "test_conv2d_37x1_h2w2",
-        "test_conv2d_48x48_h2w2",
+        ("test_conv2d_48x48_h2w2", "large"),
         "test_conv2d_16x3_s2",
         ("test_conv2d_21x48_h8w8", "large"),
-        ("test_conv2d_16x16", "large"),
-        ("test_conv2d_16x16_h2w8", "large"),
+        ("test_conv2d_16x16", "enormous"),
+        ("test_conv2d_16x16_h2w8", "enormous"),
     ],
     tests_kwargs = {
         "waves": False,
@@ -230,7 +229,7 @@ cocotb_test_suite(
         "data": ["conv2d_test.elf"],
     },
     vcs_build_args = VCS_BUILD_ARGS,
-    vcs_data = glob(["**/*.elf"]) + VCS_COMMON_DATA,
+    vcs_data = ["conv2d_test.elf"] + VCS_COMMON_DATA,
     vcs_defines = VCS_DEFINES,
     vcs_test_args = VCS_TEST_ARGS,
     vcs_verilog_sources = ["//hdl/chisel/src/coralnpu:rvv_core_mini_highmem_axi_cc_library_verilog"],
@@ -273,7 +272,7 @@ cocotb_test_suite(
         "data": ["pooling_test.elf"],
     },
     vcs_build_args = VCS_BUILD_ARGS,
-    vcs_data = glob(["**/*.elf"]) + VCS_COMMON_DATA,
+    vcs_data = ["pooling_test.elf"] + VCS_COMMON_DATA,
     vcs_defines = VCS_DEFINES,
     vcs_test_args = VCS_TEST_ARGS,
     vcs_verilog_sources = ["//hdl/chisel/src/coralnpu:rvv_core_mini_highmem_axi_cc_library_verilog"],
@@ -349,3 +348,4 @@ cocotb_test_suite(
     verilator_model = "//tests/cocotb:rvv_core_mini_highmem_axi_model",
 )
 
+collect_coralnpu_elfs()

@@ -16,7 +16,6 @@ package bus
 
 import chisel3._
 import chisel3.util._
-import coralnpu.Parameters
 
 /** IO bundle for standard 4-wire SPI interface.
   */
@@ -32,8 +31,8 @@ class SpiIO extends Bundle {
   * This module manages the SPI protocol state machine, baud rate generation, and data buffering
   * using internal FIFOs. It interfaces with the bus via a TileLink-UL slave port.
   */
-class SpiMasterCtrl(p: Parameters) extends Module {
-  val tlul_p = new TLULParameters(p)
+class SpiMasterCtrl(p: TLULParameters) extends Module {
+  val tlul_p = p
   val io     = IO(new Bundle {
     val tl  = Flipped(new OpenTitanTileLink.Host2Device(tlul_p))
     val spi = new SpiIO
@@ -107,15 +106,17 @@ class SpiMasterCtrl(p: Parameters) extends Module {
   val manual_cs     = reg_csmode(0)
   val manual_cs_val = !reg_csid(0) // CS0 selected if bit 0 set
 
-  val phase = RegInit(0.U(1.W)) // Half-cycle phase indicator
+  val phase        = RegInit(0.U(1.W)) // Half-cycle phase indicator
+  val sample_count = RegInit(0.U(4.W)) // Number of bits sampled
 
   // Reset and Enable management
   when(!ctrl_enable) {
-    state     := SpiState.sIdle
-    sclk_reg  := ctrl_cpol
-    csb_reg   := true.B
-    clk_count := 0.U
-    phase     := 0.U
+    state        := SpiState.sIdle
+    sclk_reg     := ctrl_cpol
+    csb_reg      := true.B
+    clk_count    := 0.U
+    phase        := 0.U
+    sample_count := 0.U
   }.otherwise {
     when(manual_cs) {
       csb_reg := manual_cs_val
@@ -126,8 +127,9 @@ class SpiMasterCtrl(p: Parameters) extends Module {
       is(SpiState.sIdle) {
         sclk_reg := ctrl_cpol
         when(!manual_cs) { csb_reg := true.B }
-        phase     := 0.U
-        clk_count := 0.U
+        phase        := 0.U
+        clk_count    := 0.U
+        sample_count := 0.U
         when(tx_fifo.io.deq.valid) {
           // Normal mode: dequeue from TX FIFO
           tx_fifo.io.deq.ready := true.B
@@ -151,6 +153,7 @@ class SpiMasterCtrl(p: Parameters) extends Module {
         when(tick) {
           state    := SpiState.sShift
           sclk_reg := !ctrl_cpol
+          phase    := ~phase
         }
       }
 
@@ -158,7 +161,7 @@ class SpiMasterCtrl(p: Parameters) extends Module {
         // Shift data bits and drive SCLK
         when(tick) {
           phase := ~phase
-          when(phase === 0.U) {
+          when(phase === 1.U) {
             // End of Leading edge phase, Start of Trailing edge phase
             sclk_reg := ctrl_cpol
           }.otherwise {
@@ -201,14 +204,16 @@ class SpiMasterCtrl(p: Parameters) extends Module {
     when(state === SpiState.sShift || state === SpiState.sSetup) {
       // Sampling Edge: CPHA=0 -> Leading edge (phase=0), CPHA=1 -> Trailing edge (phase=1)
       when(phase === ctrl_cpha) {
-        rx_reg := Cat(rx_reg(6, 0), io.spi.miso)
+        when(sample_count < 8.U) {
+          rx_reg       := Cat(rx_reg(6, 0), io.spi.miso)
+          sample_count := sample_count + 1.U
+        }
       }
 
       // Shifting Edge: CPHA=0 -> Trailing edge (phase=1), CPHA=1 -> Leading edge (phase=0)
       // Special case: for CPHA=1, we don't shift on the very first leading edge (in sSetup or start of sShift).
       when(phase === !ctrl_cpha) {
-        val is_first_leading =
-          (state === SpiState.sSetup || (state === SpiState.sShift && bit_count === 7.U && phase === 0.U))
+        val is_first_leading = state === SpiState.sSetup
         when(!(ctrl_cpha === 1.U && is_first_leading)) {
           tx_reg := Cat(tx_reg(6, 0), 0.U(1.W))
         }
@@ -314,8 +319,8 @@ class SpiMasterCtrl(p: Parameters) extends Module {
   * Wraps the synchronous controller and uses TlulFifoAsync to bridge between high-speed system bus
   * (clk_i) and potentially slower SPI clock (spi_clk_i).
   */
-class SpiMaster(p: Parameters) extends RawModule {
-  val tlul_p = new TLULParameters(p)
+class SpiMaster(p: TLULParameters) extends RawModule {
+  val tlul_p = p
   val io     = IO(new Bundle {
     val clk_i     = Input(Clock())
     val rst_ni    = Input(AsyncReset())
@@ -351,10 +356,10 @@ import scala.annotation.nowarn
 
 @nowarn
 object EmitSpiMaster extends App {
-  val p = new Parameters
+  val tlul_p = new TLULParameters(dataBits = 32, addrBits = 32, idBits = 10)
   (new ChiselStage).execute(
     Array("--target", "systemverilog") ++ args,
-    Seq(ChiselGeneratorAnnotation(() => new SpiMaster(p))) ++ Seq(
+    Seq(ChiselGeneratorAnnotation(() => new SpiMaster(tlul_p))) ++ Seq(
       FirtoolOption("-enable-layers=Verification")
     )
   )

@@ -27,13 +27,7 @@ from coralnpu_test_utils.rvv_type_util import (
 import ctypes
 import math
 
-RM_MAP = {
-    "rne": 0,
-    "rtz": 0xc00,
-    "rdn": 0x400,
-    "rup": 0x800,
-    "rmm": None
-}
+RM_MAP = {"rne": 0, "rtz": 0xc00, "rdn": 0x400, "rup": 0x800, "rmm": None}
 
 STR_TO_NP_TYPE = {
     "int8": np.int8,
@@ -51,7 +45,7 @@ def reference_fma(x, y, z, symbol, rm="rne"):
     xf64 = np.float64(x)
     yf64 = np.float64(y)
     zf64 = np.float64(z)
-    
+
     if symbol == "fmacc":
         res64 = yf64 * zf64 + xf64
     elif symbol == "fnmacc":
@@ -76,13 +70,14 @@ def reference_fma(x, y, z, symbol, rm="rne"):
         return res32
     else:
         libc = ctypes.CDLL(None)
-        if hasattr(libc, "fesetround") and rm in RM_MAP and RM_MAP[rm] is not None:
+        if hasattr(libc,
+                   "fesetround") and rm in RM_MAP and RM_MAP[rm] is not None:
             libc.fesetround(RM_MAP[rm])
-        
+
         res32 = np.float32(res64)
-        
+
         if hasattr(libc, "fesetround"):
-            libc.fesetround(0) # Restore RNE
+            libc.fesetround(0)  # Restore RNE
         return res32
 
 
@@ -91,25 +86,24 @@ def reference_fclass(x):
     # 0: neg inf
     res |= (np.isinf(x) & (x < 0)).astype(np.uint32) << 0
     # 1: neg normal
-    res |= (np.isfinite(x) & (x < 0) & (np.abs(x) >= np.finfo(np.float32).tiny)).astype(
-        np.uint32
-    ) << 1
+    res |= (
+        np.isfinite(x) & (x < 0) & (np.abs(x) >= np.finfo(np.float32).tiny)
+    ).astype(np.uint32) << 1
     # 2: neg subnormal
     res |= (
-        np.isfinite(x) & (x < 0) & (np.abs(x) < np.finfo(np.float32).tiny) & (x != 0)
+        np.isfinite(x) & (x < 0) & (np.abs(x) < np.finfo(np.float32).tiny) &
+        (x != 0)
     ).astype(np.uint32) << 2
     # 3: neg zero
     res |= ((x == 0) & np.signbit(x)).astype(np.uint32) << 3
     # 4: pos zero
     res |= ((x == 0) & ~np.signbit(x)).astype(np.uint32) << 4
     # 5: pos subnormal
-    res |= (np.isfinite(x) & (x > 0) & (x < np.finfo(np.float32).tiny)).astype(
-        np.uint32
-    ) << 5
+    res |= (np.isfinite(x) & (x > 0) &
+            (x < np.finfo(np.float32).tiny)).astype(np.uint32) << 5
     # 6: pos normal
-    res |= (np.isfinite(x) & (x > 0) & (x >= np.finfo(np.float32).tiny)).astype(
-        np.uint32
-    ) << 6
+    res |= (np.isfinite(x) & (x > 0) &
+            (x >= np.finfo(np.float32).tiny)).astype(np.uint32) << 6
     # 7: pos inf
     res |= (np.isinf(x) & (x > 0)).astype(np.uint32) << 7
     # 8: signaling NaN (assume none for now as it is hard to distinguish from quiet NaN in NumPy)
@@ -132,10 +126,15 @@ async def _setup_fixture(dut):
     return fixture, r, rng
 
 
-def _get_math_result(x: np.array, y: np.array, symbol: str, dtype=None, z=None, rm="rne"):
+def _get_math_result(
+    x: np.array, y: np.array, symbol: str, dtype=None, z=None, rm="rne"
+):
     libc = ctypes.CDLL(None)
+
     def apply_rm(func, *args, **kwargs):
-        if rm != "rmm" and hasattr(libc, "fesetround") and rm in RM_MAP and RM_MAP[rm] is not None:
+        if rm != "rmm" and hasattr(
+                libc,
+                "fesetround") and rm in RM_MAP and RM_MAP[rm] is not None:
             libc.fesetround(RM_MAP[rm])
         res = func(*args, **kwargs)
         if hasattr(libc, "fesetround"):
@@ -179,14 +178,14 @@ def _get_math_result(x: np.array, y: np.array, symbol: str, dtype=None, z=None, 
         res_bits = x_bits ^ (y_bits & 0x80000000)
         return res_bits.view(np.float32)
     elif symbol in [
-        "fmacc",
-        "fnmacc",
-        "fmadd",
-        "fnmadd",
-        "fmsac",
-        "fnmsac",
-        "fmsub",
-        "fnmsub",
+            "fmacc",
+            "fnmacc",
+            "fmadd",
+            "fnmadd",
+            "fmsac",
+            "fnmsac",
+            "fmsub",
+            "fnmsub",
     ]:
         return reference_fma(x, y, z, symbol, rm)
     elif symbol == "and":
@@ -242,7 +241,9 @@ def _get_math_result(x: np.array, y: np.array, symbol: str, dtype=None, z=None, 
     raise ValueError(f"Unsupported math symbol: {symbol}")
 
 
-async def arithmetic_m1_vanilla_ops_test(dut, dtypes, math_ops: list, num_bytes: int):
+async def arithmetic_m1_vanilla_ops_test(
+    dut, dtypes, math_ops: list, num_bytes: int
+):
     """RVV arithmetic test template.
 
     Each test performs a math op loading `in_buf_1` and `in_buf_2` and storing the output to `out_buf`.
@@ -253,22 +254,25 @@ async def arithmetic_m1_vanilla_ops_test(dut, dtypes, math_ops: list, num_bytes:
         for dtype in dtypes:
             if dtype == "float":
                 for rm in rms:
-                    m1_vanilla_op_elfs.append(f"rvv_{math_op}_{dtype}_{rm}_m1.elf")
+                    m1_vanilla_op_elfs.append(
+                        f"rvv_{math_op}_{dtype}_{rm}_m1.elf"
+                    )
             else:
                 if not (math_op == "smul" and dtype.startswith("u")) \
                    and not (math_op in ["sra", "ssra"] and dtype.startswith("u")) \
                    and not (math_op in ["srl", "ssrl"] and dtype.startswith("i")):
                     m1_vanilla_op_elfs.append(f"rvv_{math_op}_{dtype}_m1.elf")
 
-    pattern_extract = re.compile(r"rvv_(.*)_(int8|int16|int32|uint8|uint16|uint32|float)_(.*_)*m1.elf")
+    pattern_extract = re.compile(
+        r"rvv_(.*)_(int8|int16|int32|uint8|uint16|uint32|float)_(.*_)*m1.elf"
+    )
 
     r = runfiles.Create()
     fixture = await Fixture.Create(dut)
     test_elf_filter = os.environ.get("TEST_ELF")
     if test_elf_filter:
         m1_vanilla_op_elfs = [
-            x
-            for x in m1_vanilla_op_elfs
+            x for x in m1_vanilla_op_elfs
             if os.path.basename(x) == test_elf_filter or x == test_elf_filter
         ]
 
@@ -299,29 +303,40 @@ async def arithmetic_m1_vanilla_ops_test(dut, dtypes, math_ops: list, num_bytes:
                 )
                 input_d = np.zeros(num_test_values, dtype=np_type)
             else:
-                input_1 = np.random.uniform(-10, 10, num_test_values).astype(np_type)
-                input_2 = np.random.uniform(-10, 10, num_test_values).astype(np_type)
-                input_d = np.random.uniform(-10, 10, num_test_values).astype(np_type)
+                input_1 = np.random.uniform(-10, 10,
+                                            num_test_values).astype(np_type)
+                input_2 = np.random.uniform(-10, 10,
+                                            num_test_values).astype(np_type)
+                input_d = np.random.uniform(-10, 10,
+                                            num_test_values).astype(np_type)
 
             if math_op in [
-                "fmacc",
-                "fnmacc",
-                "fmadd",
-                "fnmadd",
-                "fmsac",
-                "fnmsac",
-                "fmsub",
-                "fnmsub",
+                    "fmacc",
+                    "fnmacc",
+                    "fmadd",
+                    "fnmadd",
+                    "fmsac",
+                    "fnmsac",
+                    "fmsub",
+                    "fnmsub",
             ]:
                 expected_output = np.asarray(
                     _get_math_result(
-                        input_d, input_1, math_op, dtype=np_type, z=input_2, rm=rm_str
+                        input_d,
+                        input_1,
+                        math_op,
+                        dtype=np_type,
+                        z=input_2,
+                        rm=rm_str
                     ),
                     dtype=np_type,
                 )
             else:
                 expected_output = np.asarray(
-                    _get_math_result(input_1, input_2, math_op, dtype=np_type, rm=rm_str), dtype=np_type
+                    _get_math_result(
+                        input_1, input_2, math_op, dtype=np_type, rm=rm_str
+                    ),
+                    dtype=np_type
                 )
 
             await fixture.write("in_buf_1", input_1)
@@ -330,22 +345,25 @@ async def arithmetic_m1_vanilla_ops_test(dut, dtypes, math_ops: list, num_bytes:
 
             await fixture.run_to_halt()
 
-            actual_output = (await fixture.read("out_buf", num_bytes)).view(np_type)
-            debug_msg = str(
-                {
-                    "op": math_op,
-                    "input_1": input_1,
-                    "input_2": input_2,
-                    "expected": expected_output,
-                    "actual": actual_output,
-                }
-            )
+            actual_output = (await fixture.read("out_buf",
+                                                num_bytes)).view(np_type)
+            debug_msg = str({
+                "op": math_op,
+                "input_1": input_1,
+                "input_2": input_2,
+                "expected": expected_output,
+                "actual": actual_output,
+            })
 
             if np.issubdtype(np_type, np.integer):
                 assert (actual_output == expected_output).all(), debug_msg
             else:
                 assert np.allclose(
-                    actual_output, expected_output, rtol=1e-5, atol=1e-8, equal_nan=True
+                    actual_output,
+                    expected_output,
+                    rtol=1e-5,
+                    atol=1e-8,
+                    equal_nan=True
                 ), debug_msg
 
 
@@ -402,23 +420,23 @@ async def float32_arithmetic_m1_vanilla_ops(dut):
             "fmsub",
             "fnmsub",
             "fsqrt",
-            # Disabled pending RTL fix.
-            # "fsgnj",
-            # "fsgnjn",
-            # "fsgnjx",
+            "fsgnj",
+            "fsgnjn",
+            "fsgnjx",
         ],
         num_bytes=VLENB,
     )
 
 
-async def reduction_m1_vanilla_ops_test(dut, dtypes, math_ops: list, num_bytes: int):
+async def reduction_m1_vanilla_ops_test(
+    dut, dtypes, math_ops: list, num_bytes: int
+):
     """RVV reduction test template.
 
     Each test performs a reduction op loading `in_buf_1` and storing the output to `out_buf`.
     """
     m1_vanilla_op_elfs = [
-        f"rvv_{math_op}_{dtype}_m1.elf"
-        for math_op in math_ops
+        f"rvv_{math_op}_{dtype}_m1.elf" for math_op in math_ops
         for dtype in dtypes
         if not (math_op == "smul" and dtype.startswith("u"))
         and not (math_op in ["sra", "ssra"] and dtype.startswith("u"))
@@ -437,6 +455,7 @@ async def reduction_m1_vanilla_ops_test(dut, dtypes, math_ops: list, num_bytes: 
             await fixture.load_elf_and_lookup_symbols(
                 elf_path,
                 ["in_buf_1", "scalar_input", "out_buf"],
+                optional_symbols=["faulted", "mcause"],
             )
             math_op, dtype = pattern_extract.match(elf_name).groups()
             np_type = STR_TO_NP_TYPE[dtype]
@@ -445,50 +464,48 @@ async def reduction_m1_vanilla_ops_test(dut, dtypes, math_ops: list, num_bytes: 
             if np.issubdtype(np_type, np.integer):
                 min_value = np.iinfo(np_type).min
                 max_value = np.iinfo(np_type).max + 1  # One above.
-                input_1 = np.random.randint(min_value,
-                                            max_value,
-                                            num_test_values,
-                                            dtype=np_type)
-                input_2 = np.random.randint(min_value, max_value, 1, dtype=np_type)
+                input_1 = np.random.randint(
+                    min_value, max_value, num_test_values, dtype=np_type
+                )
+                input_2 = np.random.randint(
+                    min_value, max_value, 1, dtype=np_type
+                )
             else:
-                input_1 = np.random.uniform(-10, 10, num_test_values).astype(np_type)
+                input_1 = np.random.uniform(-10, 10,
+                                            num_test_values).astype(np_type)
                 input_2 = np.random.uniform(-10, 10, 1).astype(np_type)
 
-            expected_output = np.asarray(_get_math_result(
-                input_1, input_2, math_op),
-                                         dtype=np_type)
+            expected_output = np.asarray(
+                _get_math_result(input_1, input_2, math_op), dtype=np_type
+            )
 
             await fixture.write('in_buf_1', input_1)
             await fixture.write('scalar_input', input_2)
             await fixture.write('out_buf', np.zeros(1, dtype=np_type))
-            try:
-                await fixture.run_to_halt(timeout_cycles=1000000)
-            except AssertionError as e:
-                # If it failed to halt, check if it faulted
-                try:
-                    faulted = (await fixture.read('faulted', 4)).view(np.uint32)[0]
-                    mcause = (await fixture.read('mcause', 4)).view(np.uint32)[0]
-                    if faulted:
-                        raise RuntimeError(f"Test faulted with mcause 0x{mcause:x}")
-                except Exception:
-                    pass
-                raise e
+            await fixture.run_to_halt(timeout_cycles=1000000)
+            if "faulted" in fixture.symbols:
+                faulted = (await fixture.read('faulted', 4)).view(np.uint32)[0]
+                mcause = (await fixture.read('mcause', 4)).view(np.uint32)[0]
+                assert faulted == 0, f"Test faulted with mcause 0x{mcause:x} for op {math_op}"
 
-            actual_output = (await fixture.read("out_buf", itemsize)).view(np_type)
-            debug_msg = str(
-                {
-                    "op": math_op,
-                    "input_1": input_1,
-                    "input_2": input_2,
-                    "expected": expected_output,
-                    "actual": actual_output,
-                }
-            )
+            actual_output = (await fixture.read("out_buf",
+                                                itemsize)).view(np_type)
+            debug_msg = str({
+                "op": math_op,
+                "input_1": input_1,
+                "input_2": input_2,
+                "expected": expected_output,
+                "actual": actual_output,
+            })
             if np.issubdtype(np_type, np.integer):
                 assert (actual_output == expected_output).all(), debug_msg
             else:
                 assert np.allclose(
-                    actual_output, expected_output, rtol=1e-5, atol=1e-8, equal_nan=True
+                    actual_output,
+                    expected_output,
+                    rtol=1e-5,
+                    atol=1e-8,
+                    equal_nan=True
                 ), debug_msg
 
 
@@ -512,7 +529,9 @@ async def float32_reduction_m1_vanilla_ops(dut):
     )
 
 
-async def reduction_m1_failure_test(dut, dtypes, math_ops: str, num_bytes: int):
+async def reduction_m1_failure_test(
+    dut, dtypes, math_ops: str, num_bytes: int
+):
     """RVV reduction test template.
 
     Each test performs a reduction op loading `in_buf_1` and storing the output to `out_buf`.
@@ -530,24 +549,33 @@ async def reduction_m1_failure_test(dut, dtypes, math_ops: str, num_bytes: int):
         for elf_name in t:
             t.set_postfix({"binary": os.path.basename(elf_name)})
             elf_path = r.Rlocation(
-                f"coralnpu_hw/tests/cocotb/rvv/arithmetics/{elf_name}")
+                f"coralnpu_hw/tests/cocotb/rvv/arithmetics/{elf_name}"
+            )
             await fixture.load_elf_and_lookup_symbols(
                 elf_path,
-                ['in_buf_1', 'scalar_input', 'out_buf', 'vstart', 'vl',
-                 'faulted', 'mcause'],
+                [
+                    'in_buf_1', 'scalar_input', 'out_buf', 'vstart', 'vl',
+                    'faulted', 'mcause'
+                ],
             )
             math_op, dtype = pattern_extract.match(elf_name).groups()
             np_type = STR_TO_NP_TYPE[dtype]
             itemsize = np.dtype(np_type).itemsize
             num_test_values = int(num_bytes / np.dtype(np_type).itemsize)
 
-            min_value = np.iinfo(np_type).min
-            max_value = np.iinfo(np_type).max + 1  # One above.
-            input_1 = np.random.randint(min_value,
-                                        max_value,
-                                        num_test_values,
-                                        dtype=np_type)
-            input_2 = np.random.randint(min_value, max_value, 1, dtype=np_type)
+            if np.issubdtype(np_type, np.integer):
+                min_value = np.iinfo(np_type).min
+                max_value = np.iinfo(np_type).max + 1  # One above.
+                input_1 = np.random.randint(
+                    min_value, max_value, num_test_values, dtype=np_type
+                )
+                input_2 = np.random.randint(
+                    min_value, max_value, 1, dtype=np_type
+                )
+            else:
+                input_1 = np.random.uniform(-10, 10,
+                                            num_test_values).astype(np_type)
+                input_2 = np.random.uniform(-10, 10, 1).astype(np_type)
 
             await fixture.write('in_buf_1', input_1)
             await fixture.write('scalar_input', input_2)
@@ -557,8 +585,8 @@ async def reduction_m1_failure_test(dut, dtypes, math_ops: str, num_bytes: int):
             await fixture.run_to_halt()
             faulted = (await fixture.read('faulted', 4)).view(np.uint32)
             mcause = (await fixture.read('mcause', 4)).view(np.uint32)
-            assert(faulted == True)
-            assert(mcause == 0x2) # Invalid instruction
+            assert (faulted == True)
+            assert (mcause == 0x2)  # Invalid instruction
 
 
 @cocotb.test()
@@ -567,7 +595,18 @@ async def reduction_m1_failure_ops(dut):
         dut=dut,
         dtypes=["int8", "int16", "int32", "uint8", "uint16", "uint32"],
         math_ops=["redsum", "redmin", "redmax"],
-        num_bytes=VLENB)
+        num_bytes=VLENB
+    )
+
+
+@cocotb.test()
+async def float32_reduction_m1_failure_ops(dut):
+    await reduction_m1_failure_test(
+        dut=dut,
+        dtypes=["float"],
+        math_ops=["fredusum", "fredosum", "fredmin", "fredmax"],
+        num_bytes=VLENB
+    )
 
 
 async def _widen_math_ops_test_impl(
@@ -582,7 +621,8 @@ async def _widen_math_ops_test_impl(
     """
     widen_op_elfs = [
         f"rvv_widen_{math_op}_{in_dtype}_{out_dtype}.elf"
-        for math_op in math_ops for in_dtype, out_dtype in dtypes
+        for math_op in math_ops
+        for in_dtype, out_dtype in dtypes
     ]
     pattern_extract = re.compile("rvv_widen_(.*)_(.*)_(.*).elf")
 
@@ -591,42 +631,43 @@ async def _widen_math_ops_test_impl(
     with tqdm.tqdm(widen_op_elfs) as t:
         for elf_name in tqdm.tqdm(widen_op_elfs):
             t.set_postfix({"binary": os.path.basename(elf_name)})
-            elf_path = r.Rlocation("coralnpu_hw/tests/cocotb/rvv/arithmetics/" +
-                                   elf_name)
+            elf_path = r.Rlocation(
+                "coralnpu_hw/tests/cocotb/rvv/arithmetics/" + elf_name
+            )
             await fixture.load_elf_and_lookup_symbols(
                 elf_path,
                 ['in_buf_1', 'in_buf_2', 'out_buf_widen'],
             )
-            math_op, in_dtype, out_dtype = pattern_extract.match(
-                elf_name).groups()
+            math_op, in_dtype, out_dtype = pattern_extract.match(elf_name
+                                                                 ).groups()
             in_np_type = STR_TO_NP_TYPE[in_dtype]
             out_np_type = STR_TO_NP_TYPE[out_dtype]
 
             min_value = np.iinfo(in_np_type).min
             max_value = np.iinfo(in_np_type).max + 1  # One above.
-            input_1 = np.random.randint(min_value,
-                                        max_value,
-                                        num_test_values,
-                                        dtype=in_np_type)
-            input_2 = np.random.randint(min_value,
-                                        max_value,
-                                        num_test_values,
-                                        dtype=in_np_type)
-            expected_output = np.asarray(_get_math_result(input_1,
-                                                          input_2,
-                                                          math_op,
-                                                          dtype=out_np_type),
-                                         dtype=out_np_type)
+            input_1 = np.random.randint(
+                min_value, max_value, num_test_values, dtype=in_np_type
+            )
+            input_2 = np.random.randint(
+                min_value, max_value, num_test_values, dtype=in_np_type
+            )
+            expected_output = np.asarray(
+                _get_math_result(input_1, input_2, math_op, dtype=out_np_type),
+                dtype=out_np_type
+            )
             await fixture.write('in_buf_1', input_1)
             await fixture.write('in_buf_2', input_2)
-            await fixture.write('out_buf_widen',
-                                np.zeros([num_test_values], dtype=out_np_type))
+            await fixture.write(
+                'out_buf_widen', np.zeros([num_test_values], dtype=out_np_type)
+            )
             await fixture.run_to_halt()
 
-            actual_output = (await fixture.read(
-                'out_buf_widen',
-                num_test_values *
-                np.dtype(out_np_type).itemsize)).view(out_np_type)
+            actual_output = (
+                await fixture.read(
+                    'out_buf_widen',
+                    num_test_values * np.dtype(out_np_type).itemsize
+                )
+            ).view(out_np_type)
             debug_msg = str({
                 'input_1': input_1,
                 'input_2': input_2,
@@ -639,16 +680,17 @@ async def _widen_math_ops_test_impl(
 
 @cocotb.test()
 async def widen_math_ops_test_impl(dut):
-    await _widen_math_ops_test_impl(dut=dut,
-                                    dtypes=[['int8', 'int16'],
-                                            ['int16', 'int32']],
-                                    math_ops=['add', 'sub', 'mul'])
+    await _widen_math_ops_test_impl(
+        dut=dut,
+        dtypes=[['int8', 'int16'], ['int16', 'int32']],
+        math_ops=['add', 'sub', 'mul']
+    )
 
 
 async def test_narrowing_math_op(
-        dut,
-        elf_name: str,
-        cases: list[dict],  # keys: impl, vl, in_dtype, maxshift, vxs, saturate
+    dut,
+    elf_name: str,
+    cases: list[dict],  # keys: impl, vl, in_dtype, maxshift, vxs, saturate
 ):
     """RVV narrowing instructions test template.
 
@@ -663,10 +705,10 @@ async def test_narrowing_math_op(
     await fixture.load_elf_and_lookup_symbols(
         r.Rlocation('coralnpu_hw/tests/cocotb/rvv/arithmetics/' + elf_name),
         [
-            'impl', 'vl', 'shift_scalar',
-            'buf8', 'buf16', 'buf32',
+            'impl', 'vl', 'shift_scalar', 'buf8', 'buf16', 'buf32',
             'buf_shift8', 'buf_shift16'
-        ] + list({c['impl'] for c in cases}),
+        ] + list({c['impl']
+                  for c in cases}),
     )
 
     rng = np.random.default_rng()
@@ -689,7 +731,8 @@ async def test_narrowing_math_op(
             assert False, f"Unsupported in_dtype {in_dtype}"
 
         input_data = rng.integers(
-            0, np.iinfo(in_dtype).max + 1, vl, dtype=in_dtype)
+            0, np.iinfo(in_dtype).max + 1, vl, dtype=in_dtype
+        )
         shift_scalar = rng.integers(0, maxshift + 1, 1, dtype=np.uint32)[0]
         shifts = rng.integers(0, maxshift + 1, vl, dtype=out_dtype)
         if (vxs):
@@ -736,6 +779,7 @@ async def vnsra_test(dut):
 
     This covers vncvt (signed).
     """
+
     def make_test_case(impl, vl, in_dtype, vxs):
         if in_dtype == np.int16:
             maxshift = 15
@@ -753,9 +797,9 @@ async def vnsra_test(dut):
         }
 
     await test_narrowing_math_op(
-        dut = dut,
-        elf_name = 'vnsra_test.elf',
-        cases = [
+        dut=dut,
+        elf_name='vnsra_test.elf',
+        cases=[
             # 32 to 16, vxv
             make_test_case('vnsra_wv_i16mf2', 4, np.int32, vxs=False),
             make_test_case('vnsra_wv_i16mf2', 3, np.int32, vxs=False),
@@ -806,6 +850,7 @@ async def vnsrl_test(dut):
 
     This covers vncvt (unsigned).
     """
+
     def make_test_case(impl, vl, in_dtype, vxs):
         if in_dtype == np.uint16:
             maxshift = 15
@@ -823,9 +868,9 @@ async def vnsrl_test(dut):
         }
 
     await test_narrowing_math_op(
-        dut = dut,
-        elf_name = 'vnsrl_test.elf',
-        cases = [
+        dut=dut,
+        elf_name='vnsrl_test.elf',
+        cases=[
             # 32 to 16, vxv
             make_test_case('vnsrl_wv_u16mf2', 4, np.uint32, vxs=False),
             make_test_case('vnsrl_wv_u16mf2', 3, np.uint32, vxs=False),
@@ -873,6 +918,7 @@ async def vnsrl_test(dut):
 @cocotb.test()
 async def vnclip_test(dut):
     """Test vnclip usage accessible from intrinsics."""
+
     # TODO(davidgao): test different vxrm here too.
     def make_test_case(impl, vl, in_dtype, vxs):
         if in_dtype == np.int16:
@@ -891,9 +937,9 @@ async def vnclip_test(dut):
         }
 
     await test_narrowing_math_op(
-        dut = dut,
-        elf_name = 'vnclip_test.elf',
-        cases = [
+        dut=dut,
+        elf_name='vnclip_test.elf',
+        cases=[
             # 32 to 16, vxv
             make_test_case('vnclip_wv_i16mf2', 4, np.int32, vxs=False),
             make_test_case('vnclip_wv_i16mf2', 3, np.int32, vxs=False),
@@ -939,6 +985,74 @@ async def vnclip_test(dut):
 
 
 @cocotb.test()
+async def vnclipu_test(dut):
+    """Test vnclipu usage accessible from intrinsics."""
+
+    def make_test_case(impl, vl, in_dtype, vxs):
+        if in_dtype == np.uint16:
+            maxshift = 15
+        elif in_dtype == np.uint32:
+            maxshift = 31
+        else:
+            assert False, "Unsupported in_dtype"
+        return {
+            'impl': impl,
+            'vl': vl,
+            'in_dtype': in_dtype,
+            'maxshift': maxshift,
+            'vxs': vxs,
+            'saturate': True,
+        }
+
+    await test_narrowing_math_op(
+        dut=dut,
+        elf_name='vnclipu_test.elf',
+        cases=[
+            # 32 to 16, vxv
+            make_test_case('vnclipu_wv_u16mf2', 4, np.uint32, vxs=False),
+            make_test_case('vnclipu_wv_u16mf2', 3, np.uint32, vxs=False),
+            make_test_case('vnclipu_wv_u16m1', 8, np.uint32, vxs=False),
+            make_test_case('vnclipu_wv_u16m1', 7, np.uint32, vxs=False),
+            make_test_case('vnclipu_wv_u16m2', 16, np.uint32, vxs=False),
+            make_test_case('vnclipu_wv_u16m2', 15, np.uint32, vxs=False),
+            make_test_case('vnclipu_wv_u16m4', 32, np.uint32, vxs=False),
+            make_test_case('vnclipu_wv_u16m4', 31, np.uint32, vxs=False),
+            # 32 to 16, vxs
+            make_test_case('vnclipu_wx_u16mf2', 4, np.uint32, vxs=True),
+            make_test_case('vnclipu_wx_u16mf2', 3, np.uint32, vxs=True),
+            make_test_case('vnclipu_wx_u16m1', 8, np.uint32, vxs=True),
+            make_test_case('vnclipu_wx_u16m1', 7, np.uint32, vxs=True),
+            make_test_case('vnclipu_wx_u16m2', 16, np.uint32, vxs=True),
+            make_test_case('vnclipu_wx_u16m2', 15, np.uint32, vxs=True),
+            make_test_case('vnclipu_wx_u16m4', 32, np.uint32, vxs=True),
+            make_test_case('vnclipu_wx_u16m4', 31, np.uint32, vxs=True),
+            # 16 to 8, vxv
+            make_test_case('vnclipu_wv_u8mf4', 4, np.uint16, vxs=False),
+            make_test_case('vnclipu_wv_u8mf4', 3, np.uint16, vxs=False),
+            make_test_case('vnclipu_wv_u8mf2', 8, np.uint16, vxs=False),
+            make_test_case('vnclipu_wv_u8mf2', 7, np.uint16, vxs=False),
+            make_test_case('vnclipu_wv_u8m1', 16, np.uint16, vxs=False),
+            make_test_case('vnclipu_wv_u8m1', 15, np.uint16, vxs=False),
+            make_test_case('vnclipu_wv_u8m2', 32, np.uint16, vxs=False),
+            make_test_case('vnclipu_wv_u8m2', 31, np.uint16, vxs=False),
+            make_test_case('vnclipu_wv_u8m4', 64, np.uint16, vxs=False),
+            make_test_case('vnclipu_wv_u8m4', 63, np.uint16, vxs=False),
+            # 16 to 8, vxs
+            make_test_case('vnclipu_wx_u8mf4', 4, np.uint16, vxs=True),
+            make_test_case('vnclipu_wx_u8mf4', 3, np.uint16, vxs=True),
+            make_test_case('vnclipu_wx_u8mf2', 8, np.uint16, vxs=True),
+            make_test_case('vnclipu_wx_u8mf2', 7, np.uint16, vxs=True),
+            make_test_case('vnclipu_wx_u8m1', 16, np.uint16, vxs=True),
+            make_test_case('vnclipu_wx_u8m1', 15, np.uint16, vxs=True),
+            make_test_case('vnclipu_wx_u8m2', 32, np.uint16, vxs=True),
+            make_test_case('vnclipu_wx_u8m2', 31, np.uint16, vxs=True),
+            make_test_case('vnclipu_wx_u8m4', 64, np.uint16, vxs=True),
+            make_test_case('vnclipu_wx_u8m4', 63, np.uint16, vxs=True),
+        ],
+    )
+
+
+@cocotb.test()
 async def vnclip_vxsat_test(dut):
     """Test that vxsat CSR is set after a saturating vnclip operation.
 
@@ -953,9 +1067,12 @@ async def vnclip_vxsat_test(dut):
     fixture = await Fixture.Create(dut)
     r = runfiles.Create()
     await fixture.load_elf_and_lookup_symbols(
-        r.Rlocation('coralnpu_hw/tests/cocotb/rvv/arithmetics/vnclip_test.elf'),
-        ['impl', 'vnclip_vxsat_check', 'vxsat_result', 'buf32', 'buf16',
-         'buf_shift16'],
+        r.
+        Rlocation('coralnpu_hw/tests/cocotb/rvv/arithmetics/vnclip_test.elf'),
+        [
+            'impl', 'vnclip_vxsat_check', 'vxsat_result', 'buf32', 'buf16',
+            'buf_shift16'
+        ],
     )
 
     # Point impl to our vxsat test function
@@ -978,9 +1095,15 @@ async def ternary_op_vx(dut):
     fixture = await Fixture.Create(dut)
     test_binaries = [
         ("vmacc_vx_test.elf", SAME_TYPE_TEST_CASES, lambda x, y, z: x + y * z),
-        ("vnmsac_vx_test.elf", SAME_TYPE_TEST_CASES, lambda x, y, z: x - y * z),
+        (
+            "vnmsac_vx_test.elf", SAME_TYPE_TEST_CASES,
+            lambda x, y, z: x - y * z
+        ),
         ("vmadd_vx_test.elf", SAME_TYPE_TEST_CASES, lambda x, y, z: x * y + z),
-        ("vnmsub_vx_test.elf", SAME_TYPE_TEST_CASES, lambda x, y, z: -(x * y) + z),
+        (
+            "vnmsub_vx_test.elf", SAME_TYPE_TEST_CASES,
+            lambda x, y, z: -(x * y) + z
+        ),
         ("vfmacc_vf_test.elf", FLOAT_SAME_TYPE_TEST_CASES, None),
         ("vfnmacc_vf_test.elf", FLOAT_SAME_TYPE_TEST_CASES, None),
         ("vfmadd_vf_test.elf", FLOAT_SAME_TYPE_TEST_CASES, None),
@@ -995,7 +1118,9 @@ async def ternary_op_vx(dut):
     for binary, cases, fn in test_binaries:
         if "vf_" in binary:
             for rm in rms:
-                test_binaries_rm.append((binary.replace(".elf", f"_{rm}.elf"), cases, fn, rm))
+                test_binaries_rm.append(
+                    (binary.replace(".elf", f"_{rm}.elf"), cases, fn, rm)
+                )
         else:
             test_binaries_rm.append((binary, cases, fn, "rne"))
 
@@ -1013,7 +1138,9 @@ async def ternary_op_vx(dut):
 
             for test_fn_name, vlmax, vs1_dtype, xs2_dtype, vd_dtype in test_cases:
                 if test_fn_name not in fixture.symbols:
-                    print(f"ERROR: symbol {test_fn_name} not found in {test_binary}")
+                    print(
+                        f"ERROR: symbol {test_fn_name} not found in {test_binary}"
+                    )
                     continue
                 for vl in [1, vlmax]:
                     rng = np.random.default_rng()
@@ -1039,7 +1166,8 @@ async def ternary_op_vx(dut):
                     else:
                         vs1_data = rng.uniform(-10, 10, vl).astype(vs1_dtype)
                         xs2_data = rng.uniform(-10, 10, 1).astype(xs2_dtype)
-                        vd_orig_data = rng.uniform(-10, 10, vl).astype(vd_dtype)
+                        vd_orig_data = rng.uniform(-10, 10,
+                                                   vl).astype(vd_dtype)
 
                     await fixture.write("vl", np.array([vl], dtype=np.uint32))
                     await fixture.write("vs1", vs1_data)
@@ -1057,16 +1185,30 @@ async def ternary_op_vx(dut):
                     if "vf_" in test_binary:
                         math_op = test_binary.split("_vf_")[0][1:]
                         # _get_math_result expects: (vd, vs1, symbol, dtype, z=vs2, rm=rm)
-                        # For ternary: x=vd_orig_data, y=vs1_data, z=xs2_data[0] 
+                        # For ternary: x=vd_orig_data, y=vs1_data, z=xs2_data[0]
                         # Wait, C++ does VX_FUNCTION(vd_orig, xs2_data, vs1_data)
                         # So vs1=xs2_data[0], vs2=vs1_data in RISC-V terms.
                         # Wait, in the lambda it was expected_fn(vd_orig_data, xs2_data[0], vs1_data) -> (x, y, z).
                         # Let's pass it to _get_math_result exactly like that: x=vd, y=xs2, z=vs1
-                        expected_vd_data = np.asarray(_get_math_result(vd_orig_data, xs2_data[0], math_op, dtype=np.float32, z=vs1_data, rm=rm_str), dtype=np.float32)
+                        expected_vd_data = np.asarray(
+                            _get_math_result(
+                                vd_orig_data,
+                                xs2_data[0],
+                                math_op,
+                                dtype=np.float32,
+                                z=vs1_data,
+                                rm=rm_str
+                            ),
+                            dtype=np.float32
+                        )
                     else:
-                        expected_vd_data = expected_fn(vd_orig_data, xs2_data[0], vs1_data)
+                        expected_vd_data = expected_fn(
+                            vd_orig_data, xs2_data[0], vs1_data
+                        )
                     actual_vd_data = (
-                        await fixture.read("vd", vl * np.dtype(vd_dtype).itemsize)
+                        await
+                        fixture.read("vd",
+                                     vl * np.dtype(vd_dtype).itemsize)
                     ).view(vd_dtype)
                     assert (actual_vd_data == expected_vd_data).all(), (
                         f"binary: {test_binary}, test_fn: {test_fn_name}, vs1: {vs1_data}, xs2: {xs2_data}, vd_orig: {vd_orig_data}, "
@@ -1124,7 +1266,9 @@ async def comparison_op_vx(dut):
                     expected_res = expected_fn(vs2_data, xs2_data[0])
                     # Mask results are packed into bytes
                     num_mask_bytes = (vl + 7) // 8
-                    actual_mask_bytes = await fixture.read("vd", num_mask_bytes)
+                    actual_mask_bytes = await fixture.read(
+                        "vd", num_mask_bytes
+                    )
 
                     for i in range(vl):
                         expected_bit = 1 if expected_res[i] else 0
@@ -1181,7 +1325,9 @@ async def comparison_op_vv(dut):
 
                     expected_res = expected_fn(vs2_data, vs1_data)
                     num_mask_bytes = (vl + 7) // 8
-                    actual_mask_bytes = await fixture.read("vd", num_mask_bytes)
+                    actual_mask_bytes = await fixture.read(
+                        "vd", num_mask_bytes
+                    )
 
                     for i in range(vl):
                         expected_bit = 1 if expected_res[i] else 0
@@ -1224,7 +1370,9 @@ async def carry_op_vx(dut):
                         size=1,
                         dtype=xs2_dtype,
                     )
-                    v0_data = rng.integers(0, 256, size=(vl + 7) // 8, dtype=np.uint8)
+                    v0_data = rng.integers(
+                        0, 256, size=(vl + 7) // 8, dtype=np.uint8
+                    )
 
                     await fixture.write("vl", np.array([vl], dtype=np.uint32))
                     await fixture.write("vs2", vs2_data)
@@ -1240,7 +1388,9 @@ async def carry_op_vx(dut):
                         vs2_data, xs2_data[0], v0_bits
                     ).astype(vd_dtype)
                     actual_vd_data = (
-                        await fixture.read("vd", vl * np.dtype(vd_dtype).itemsize)
+                        await
+                        fixture.read("vd",
+                                     vl * np.dtype(vd_dtype).itemsize)
                     ).view(vd_dtype)
                     assert (actual_vd_data == expected_vd_data).all()
 
@@ -1255,7 +1405,8 @@ async def merge_op_vv(dut):
     )
     fn_names = list(set([x[0] for x in SAME_TYPE_TEST_CASES]))
     await fixture.load_elf_and_lookup_symbols(
-        test_binary_path, ["vl", "vs2", "vs1", "v0_buf", "vd", "impl"] + fn_names
+        test_binary_path,
+        ["vl", "vs2", "vs1", "v0_buf", "vd", "impl"] + fn_names
     )
 
     for test_fn_name, vlmax, vs2_dtype, vs1_dtype, vd_dtype in SAME_TYPE_TEST_CASES:
@@ -1284,9 +1435,11 @@ async def merge_op_vv(dut):
             await fixture.run_to_halt()
 
             v0_bits = np.unpackbits(v0_data, bitorder="little")[:vl]
-            expected_vd_data = np.where(v0_bits, vs1_data, vs2_data).astype(vd_dtype)
+            expected_vd_data = np.where(v0_bits, vs1_data,
+                                        vs2_data).astype(vd_dtype)
             actual_vd_data = (
-                await fixture.read("vd", vl * np.dtype(vd_dtype).itemsize)
+                await fixture.read("vd",
+                                   vl * np.dtype(vd_dtype).itemsize)
             ).view(vd_dtype)
             assert (actual_vd_data == expected_vd_data).all()
 
@@ -1349,7 +1502,8 @@ async def _widen_wide_math_ops_test_impl(
             await fixture.write("vs2", vs2_data)
             await fixture.write("vs1", vs1_data)
             await fixture.write(
-                "vd", np.zeros(vl * np.dtype(out_dtype).itemsize, dtype=np.uint8)
+                "vd",
+                np.zeros(vl * np.dtype(out_dtype).itemsize, dtype=np.uint8)
             )
 
             await fixture.write_ptr("impl", fn_name)
@@ -1359,7 +1513,8 @@ async def _widen_wide_math_ops_test_impl(
                 vs2_data, vs1_data, math_op, dtype=out_dtype
             )
             actual_vd_data = (
-                await fixture.read("vd", vl * np.dtype(out_dtype).itemsize)
+                await fixture.read("vd",
+                                   vl * np.dtype(out_dtype).itemsize)
             ).view(out_dtype)
             assert (actual_vd_data == expected_vd_data).all()
 
@@ -1391,7 +1546,9 @@ async def extension_op_test(dut):
     ]
 
     for elf_name, factor, signed in test_binaries:
-        elf_path = r.Rlocation(f"coralnpu_hw/tests/cocotb/rvv/arithmetics/{elf_name}")
+        elf_path = r.Rlocation(
+            f"coralnpu_hw/tests/cocotb/rvv/arithmetics/{elf_name}"
+        )
         # Extension ops in rvv_vx_arithmetics.cc use NarrowType and Narrow(lmul, factor) for vs1.
         # We test types that result in 16-bit and 32-bit outputs.
         out_dtypes = [np.int16, np.int32] if signed else [np.uint16, np.uint32]
@@ -1402,7 +1559,8 @@ async def extension_op_test(dut):
             if in_sew < 8:
                 continue
 
-            in_dtype = np.dtype(f"int{in_sew}") if signed else np.dtype(f"uint{in_sew}")
+            in_dtype = np.dtype(f"int{in_sew}"
+                                ) if signed else np.dtype(f"uint{in_sew}")
             # Map out_dtype to m1 test function name
             ui = "i" if signed else "u"
             fn_name = f"test_{ui}{out_sew}_m1"
@@ -1425,7 +1583,8 @@ async def extension_op_test(dut):
             await fixture.write("vl", np.array([vl], dtype=np.uint32))
             await fixture.write("vs1", vs1_data)
             await fixture.write(
-                "vd", np.zeros(vl * np.dtype(out_dtype).itemsize, dtype=np.uint8)
+                "vd",
+                np.zeros(vl * np.dtype(out_dtype).itemsize, dtype=np.uint8)
             )
 
             await fixture.write_ptr("impl", fn_name)
@@ -1433,7 +1592,8 @@ async def extension_op_test(dut):
 
             expected_vd_data = vs1_data.astype(out_dtype)
             actual_vd_data = (
-                await fixture.read("vd", vl * np.dtype(out_dtype).itemsize)
+                await fixture.read("vd",
+                                   vl * np.dtype(out_dtype).itemsize)
             ).view(out_dtype)
 
             debug_msg = (
@@ -1465,7 +1625,9 @@ async def immediate_op_test(dut):
     ]
 
     for elf_name, op in test_binaries:
-        elf_path = r.Rlocation(f"coralnpu_hw/tests/cocotb/rvv/arithmetics/{elf_name}")
+        elf_path = r.Rlocation(
+            f"coralnpu_hw/tests/cocotb/rvv/arithmetics/{elf_name}"
+        )
 
         # Test cases similar to binary_op_vx but with fixed immediate 5
         for test_case in SAME_TYPE_TEST_CASES:
@@ -1473,12 +1635,10 @@ async def immediate_op_test(dut):
 
             # Filter cases based on elf_name
             if "SIGNED_ONLY" in elf_name and not np.issubdtype(
-                vs1_dtype, np.signedinteger
-            ):
+                    vs1_dtype, np.signedinteger):
                 continue
             if "UNSIGNED_ONLY" in elf_name and not np.issubdtype(
-                vs1_dtype, np.unsignedinteger
-            ):
+                    vs1_dtype, np.unsignedinteger):
                 continue
 
             await fixture.load_elf_and_lookup_symbols(
@@ -1499,7 +1659,8 @@ async def immediate_op_test(dut):
             await fixture.write("vl", np.array([vl], dtype=np.uint32))
             await fixture.write("vs1", vs1_data)
             await fixture.write(
-                "vd", np.zeros(vl * np.dtype(vd_dtype).itemsize, dtype=np.uint8)
+                "vd",
+                np.zeros(vl * np.dtype(vd_dtype).itemsize, dtype=np.uint8)
             )
 
             await fixture.write_ptr("impl", fn_name)
@@ -1507,7 +1668,8 @@ async def immediate_op_test(dut):
 
             expected_vd_data = np.asarray(op(vs1_data, imm), dtype=vd_dtype)
             actual_vd_data = (
-                await fixture.read("vd", vl * np.dtype(vd_dtype).itemsize)
+                await fixture.read("vd",
+                                   vl * np.dtype(vd_dtype).itemsize)
             ).view(vd_dtype)
 
             debug_msg = (
@@ -1519,12 +1681,20 @@ async def immediate_op_test(dut):
 
 def reference_sadd(lhs, rhs):
     dtype = lhs.dtype
-    return np.clip(lhs.astype(np.int64) + rhs, np.iinfo(dtype).min, np.iinfo(dtype).max)
+    return np.clip(
+        lhs.astype(np.int64) + rhs,
+        np.iinfo(dtype).min,
+        np.iinfo(dtype).max
+    )
 
 
 def reference_ssub(lhs, rhs):
     dtype = lhs.dtype
-    return np.clip(lhs.astype(np.int64) - rhs, np.iinfo(dtype).min, np.iinfo(dtype).max)
+    return np.clip(
+        lhs.astype(np.int64) - rhs,
+        np.iinfo(dtype).min,
+        np.iinfo(dtype).max
+    )
 
 
 def reference_rsub(lhs, rhs):
@@ -1538,7 +1708,8 @@ def reference_mul(lhs, rhs):
 def reference_vmulh(lhs, rhs):
     dtype = lhs.dtype
     bitwidth = np.iinfo(dtype).bits
-    return ((lhs.astype(np.int64) * rhs) >> bitwidth) & (~np.array([0], dtype=dtype))
+    return ((lhs.astype(np.int64) * rhs) >>
+            bitwidth) & (~np.array([0], dtype=dtype))
 
 
 def reference_asub(lhs, rhs):
@@ -1564,7 +1735,9 @@ def reference_aadd(lhs, rhs):
 def reference_smul(lhs, rhs):
     dtype = lhs.dtype
     bitwidth = np.iinfo(dtype).bits
-    res = (lhs.astype(np.int64) * rhs + (1 << (bitwidth - 2))) >> (bitwidth - 1)
+    res = (lhs.astype(np.int64) * rhs + (1 << (bitwidth - 2))) >> (
+        bitwidth - 1
+    )
     return np.clip(res, np.iinfo(dtype).min, np.iinfo(dtype).max).astype(dtype)
 
 
@@ -1572,13 +1745,11 @@ def reference_div(x, y):
     dtype = x.dtype
     x_64 = (
         x.astype(np.int64)
-        if np.issubdtype(dtype, np.signedinteger)
-        else x.astype(np.uint64)
+        if np.issubdtype(dtype, np.signedinteger) else x.astype(np.uint64)
     )
     y_64 = (
         y.astype(np.int64)
-        if np.issubdtype(dtype, np.signedinteger)
-        else y.astype(np.uint64)
+        if np.issubdtype(dtype, np.signedinteger) else y.astype(np.uint64)
     )
 
     mask_zero = y_64 == 0
@@ -1589,9 +1760,8 @@ def reference_div(x, y):
 
     safe_y = np.where(mask_zero | mask_overflow, 1, y_64)
     with np.errstate(divide="ignore", invalid="ignore"):
-        res = np.trunc(x.astype(np.float64) / safe_y.astype(np.float64)).astype(
-            np.int64
-        )
+        res = np.trunc(x.astype(np.float64) / safe_y.astype(np.float64)
+                       ).astype(np.int64)
 
     if np.issubdtype(dtype, np.unsignedinteger):
         res[mask_zero] = np.iinfo(dtype).max
@@ -1606,13 +1776,11 @@ def reference_rem(x, y):
     dtype = x.dtype
     x_64 = (
         x.astype(np.int64)
-        if np.issubdtype(dtype, np.signedinteger)
-        else x.astype(np.uint64)
+        if np.issubdtype(dtype, np.signedinteger) else x.astype(np.uint64)
     )
     y_64 = (
         y.astype(np.int64)
-        if np.issubdtype(dtype, np.signedinteger)
-        else y.astype(np.uint64)
+        if np.issubdtype(dtype, np.signedinteger) else y.astype(np.uint64)
     )
 
     mask_zero = y_64 == 0
@@ -1623,9 +1791,8 @@ def reference_rem(x, y):
 
     safe_y = np.where(mask_zero | mask_overflow, 1, y_64)
     with np.errstate(divide="ignore", invalid="ignore"):
-        div_res = np.trunc(x.astype(np.float64) / safe_y.astype(np.float64)).astype(
-            np.int64
-        )
+        div_res = np.trunc(x.astype(np.float64) / safe_y.astype(np.float64)
+                           ).astype(np.int64)
     res = x_64 - div_res * y_64
 
     res[mask_zero] = x_64[mask_zero]
@@ -1636,7 +1803,9 @@ def reference_rem(x, y):
 
 def reference_merge(vs2, vs1, v0):
     res = vs2.copy()
-    mask = (v0 >> np.arange(8)) & 1  # Simplified mask unpacking for illustration
+    mask = (
+        v0 >> np.arange(8)
+    ) & 1  # Simplified mask unpacking for illustration
     # In practice, need bit-by-bit masking
     # But for cocotb, we can pass expanded mask
     return res
@@ -1675,7 +1844,8 @@ def reference_srl(lhs, rhs):
     shift = rhs & ((np.dtype(dtype).itemsize * 8) - 1)
     # View as unsigned and mask to ensure bitwise shift behavior
     unsigned_dtype = np.dtype(dtype.str.replace("i", "u"))
-    return ((lhs.view(unsigned_dtype).astype(np.uint64) >> shift) & mask).astype(dtype)
+    return ((lhs.view(unsigned_dtype).astype(np.uint64) >> shift)
+            & mask).astype(dtype)
 
 
 def reference_sra(lhs, rhs):
@@ -1852,6 +2022,7 @@ FLOAT_CROSS_CONVERT_TEST_CASES = [
     c for c in WIDENING_BINARY_VX_TEST_CASES if c[2] in (np.int16, np.uint16)
 ]
 
+
 @cocotb.test()
 async def binary_op_vx(dut):
     r = runfiles.Create()
@@ -1876,9 +2047,15 @@ async def binary_op_vx(dut):
         ("vsmul_vx_test.elf", SIGNED_ONLY_TEST_CASES, reference_smul),
         ("vdiv_vx_test.elf", SAME_TYPE_TEST_CASES, reference_div),
         ("vrem_vx_test.elf", SAME_TYPE_TEST_CASES, reference_rem),
-        ("vsll_vx_test.elf", SAME_TYPE_RHS_FORCED_UNSIGNED_TEST_CASES, reference_sll),
+        (
+            "vsll_vx_test.elf", SAME_TYPE_RHS_FORCED_UNSIGNED_TEST_CASES,
+            reference_sll
+        ),
         ("vsrl_vx_test.elf", UNSIGNED_ONLY_TEST_CASES, reference_srl),
-        ("vsra_vx_test.elf", SIGNED_LHS_UNSIGNED_RHS_ONLY_TEST_CASES, reference_sra),
+        (
+            "vsra_vx_test.elf", SIGNED_LHS_UNSIGNED_RHS_ONLY_TEST_CASES,
+            reference_sra
+        ),
         (
             "vmulhsu_vx_test.elf",
             SIGNED_LHS_UNSIGNED_RHS_ONLY_TEST_CASES,
@@ -1888,15 +2065,23 @@ async def binary_op_vx(dut):
         ("vfsub_vf_test.elf", FLOAT_SAME_TYPE_TEST_CASES, np.subtract),
         ("vfmul_vf_test.elf", FLOAT_SAME_TYPE_TEST_CASES, np.multiply),
         ("vfdiv_vf_test.elf", FLOAT_SAME_TYPE_TEST_CASES, np.divide),
-        ("vfrsub_vf_test.elf", FLOAT_SAME_TYPE_TEST_CASES, lambda x, y: np.subtract(y, x)),
-        ("vfrdiv_vf_test.elf", FLOAT_SAME_TYPE_TEST_CASES, lambda x, y: np.divide(y, x)),
+        (
+            "vfrsub_vf_test.elf", FLOAT_SAME_TYPE_TEST_CASES,
+            lambda x, y: np.subtract(y, x)
+        ),
+        (
+            "vfrdiv_vf_test.elf", FLOAT_SAME_TYPE_TEST_CASES,
+            lambda x, y: np.divide(y, x)
+        ),
     ]
     rms = ["rne", "rtz", "rdn", "rup", "rmm"]
     test_binaries_rm = []
     for binary, cases, fn in test_binaries:
         if "vf_" in binary:
             for rm in rms:
-                test_binaries_rm.append((binary.replace(".elf", f"_{rm}.elf"), cases, fn, rm))
+                test_binaries_rm.append(
+                    (binary.replace(".elf", f"_{rm}.elf"), cases, fn, rm)
+                )
         else:
             test_binaries_rm.append((binary, cases, fn, "rne"))
 
@@ -1909,10 +2094,11 @@ async def binary_op_vx(dut):
 
             fn_names = list(set([x[0] for x in test_cases]))
             await fixture.load_elf_and_lookup_symbols(
-                test_binary_path, ['vl', 'vs1', 'xs2', 'vd', 'impl'] + fn_names)
+                test_binary_path, ['vl', 'vs1', 'xs2', 'vd', 'impl'] + fn_names
+            )
 
             for test_fn_name, vlmax, vs1_dtype, xs2_dtype, vd_dtype in test_cases:
-                for vl in [1, vlmax-1, vlmax]:
+                for vl in [1, vlmax - 1, vlmax]:
                     # Write random data to vs1 and xs2
                     rng = np.random.default_rng()
                     if np.issubdtype(vs1_dtype, np.integer):
@@ -1920,12 +2106,14 @@ async def binary_op_vx(dut):
                             np.iinfo(vs1_dtype).min,
                             np.iinfo(vs1_dtype).max + 1,
                             size=vl,
-                            dtype=vs1_dtype)
+                            dtype=vs1_dtype
+                        )
                         xs2_data = rng.integers(
                             np.iinfo(xs2_dtype).min,
                             np.iinfo(xs2_dtype).max + 1,
                             size=1,
-                            dtype=xs2_dtype)
+                            dtype=xs2_dtype
+                        )
                     else:
                         vs1_data = rng.uniform(-10, 10, vl).astype(vs1_dtype)
                         xs2_data = rng.uniform(-10, 10, 1).astype(xs2_dtype)
@@ -1947,11 +2135,20 @@ async def binary_op_vx(dut):
                     # Read the result and assert
                     if "vf_" in test_binary_op_vx:
                         with np.errstate(divide="ignore", invalid="ignore"):
-                            expected_vd_data = _get_math_result(vs1_data, xs2_data[0], test_binary_op_vx.split("_vf_")[0][1:], dtype=np.float32, rm=rm_str)
+                            expected_vd_data = _get_math_result(
+                                vs1_data,
+                                xs2_data[0],
+                                test_binary_op_vx.split("_vf_")[0][1:],
+                                dtype=np.float32,
+                                rm=rm_str
+                            )
                     else:
                         expected_vd_data = expected_fn(vs1_data, xs2_data[0])
-                    actual_vd_data = (await fixture.read(
-                        'vd', vl*np.dtype(vd_dtype).itemsize)).view(vd_dtype)
+                    actual_vd_data = (
+                        await
+                        fixture.read('vd',
+                                     vl * np.dtype(vd_dtype).itemsize)
+                    ).view(vd_dtype)
                     err_msg = (
                         f"binary: {test_binary_op_vx}, test_fn: {test_fn_name}, vs1: {vs1_data}, xs2: {xs2_data}, "
                         f"expected: {expected_vd_data}, actual: {actual_vd_data}"
@@ -1959,9 +2156,17 @@ async def binary_op_vx(dut):
                     if "vf_" in test_binary_op_vx and rm_str == "rmm":
                         # RMM is not natively supported by x86 FPU so we fall back to RNE in Python.
                         # This can cause 1 ULP differences in halfway tie cases.
-                        np.testing.assert_allclose(actual_vd_data, expected_vd_data, rtol=1e-6, atol=1e-6, err_msg=err_msg)
+                        np.testing.assert_allclose(
+                            actual_vd_data,
+                            expected_vd_data,
+                            rtol=1e-6,
+                            atol=1e-6,
+                            err_msg=err_msg
+                        )
                     else:
-                        np.testing.assert_array_equal(actual_vd_data, expected_vd_data, err_msg=err_msg)
+                        np.testing.assert_array_equal(
+                            actual_vd_data, expected_vd_data, err_msg=err_msg
+                        )
 
 
 @cocotb.test()
@@ -2069,7 +2274,9 @@ async def float_comparison_op(dut):
                         if actual_packed[i // 8] & (1 << (i % 8)):
                             actual[i] = 1
 
-                    expected = expected_fn(vs2_data, in1_data[0] if is_vf else in1_data)
+                    expected = expected_fn(
+                        vs2_data, in1_data[0] if is_vf else in1_data
+                    )
                     np.testing.assert_array_equal(actual, expected)
 
 
@@ -2093,34 +2300,33 @@ async def float_misc_op(dut):
             True,
             True,
         ),
-        # Disabled pending RTL fix.
-        # (
-        #     "vfsgnj_vf_test.elf",
-        #     FLOAT_SAME_TYPE_TEST_CASES,
-        #     lambda x, y: np.copysign(x, y),
-        #     False,
-        #     True,
-        #     False,
-        # ),
-        # (
-        #     "vfsgnjn_vf_test.elf",
-        #     FLOAT_SAME_TYPE_TEST_CASES,
-        #     lambda x, y: np.copysign(x, -y),
-        #     False,
-        #     True,
-        #     False,
-        # ),
-        # (
-        #     "vfsgnjx_vf_test.elf",
-        #     FLOAT_SAME_TYPE_TEST_CASES,
-        #     lambda x, y: (
-        #         x.view(np.uint32)
-        #         ^ (np.array([y], dtype=np.float32).view(np.uint32) & 0x80000000)
-        #     ).view(np.float32),
-        #     False,
-        #     True,
-        #     False,
-        # ),
+        (
+            "vfsgnj_vf_test.elf",
+            FLOAT_SAME_TYPE_TEST_CASES,
+            lambda x, y: np.copysign(x, y),
+            False,
+            True,
+            False,
+        ),
+        (
+            "vfsgnjn_vf_test.elf",
+            FLOAT_SAME_TYPE_TEST_CASES,
+            lambda x, y: np.copysign(x, -y),
+            False,
+            True,
+            False,
+        ),
+        (
+            "vfsgnjx_vf_test.elf",
+            FLOAT_SAME_TYPE_TEST_CASES,
+            lambda x, y: (
+                x.view(np.uint32) ^
+                (np.array([y], dtype=np.float32).view(np.uint32) & 0x80000000)
+            ).view(np.float32),
+            False,
+            True,
+            False,
+        ),
         (
             "vfmerge_vfm_test.elf",
             FLOAT_SAME_TYPE_TEST_CASES,
@@ -2135,7 +2341,10 @@ async def float_misc_op(dut):
     test_binaries_rm = []
     for binary, cases, fn, has_mask, is_vf, is_move in test_binaries:
         for rm in rms:
-            test_binaries_rm.append((binary.replace(".elf", f"_{rm}.elf"), cases, fn, has_mask, is_vf, is_move, rm))
+            test_binaries_rm.append((
+                binary.replace(".elf", f"_{rm}.elf"), cases, fn, has_mask,
+                is_vf, is_move, rm
+            ))
 
     with tqdm.tqdm(test_binaries_rm) as pbar:
         for test_binary, test_cases, expected_fn, has_mask, is_vf, is_move, rm_str in pbar:
@@ -2148,14 +2357,18 @@ async def float_misc_op(dut):
             opt_symbols = ["vs1", "vs2", "xs2", "v0_buf"]
             fn_names = list(set([x[0] for x in test_cases]))
             await fixture.load_elf_and_lookup_symbols(
-                test_binary_path, symbols + fn_names, optional_symbols=opt_symbols
+                test_binary_path,
+                symbols + fn_names,
+                optional_symbols=opt_symbols
             )
 
             for test_fn_name, vlmax, vs1_dtype, vs2_dtype, vd_dtype in test_cases:
                 vl = vlmax
                 vs2_data = rng.standard_normal(vl).astype(vs2_dtype)
                 in1_data = rng.standard_normal(vl).astype(vs1_dtype)
-                v0_data = rng.integers(0, 2, vl, dtype=np.uint8) if has_mask else None
+                v0_data = rng.integers(
+                    0, 2, vl, dtype=np.uint8
+                ) if has_mask else None
 
                 if "vfclass" in test_binary:
                     edge_cases = [
@@ -2181,9 +2394,8 @@ async def float_misc_op(dut):
                 if "xs2" in fixture.symbols and is_vf:
                     # Write as 8 bytes to match uint64_t xs2 in C++ and user mandate
                     scalar_val = in1_data[0]
-                    scalar_bits = np.array([scalar_val], dtype=np.float32).view(
-                        np.uint32
-                    )
+                    scalar_bits = np.array([scalar_val],
+                                           dtype=np.float32).view(np.uint32)
                     scalar_full = np.zeros(1, dtype=np.uint64)
                     scalar_full[0] = scalar_bits[0]
                     await fixture.write("xs2", scalar_full)
@@ -2202,7 +2414,10 @@ async def float_misc_op(dut):
 
                 actual_vd_dtype = np.uint32 if "vfclass" in test_binary else vd_dtype
                 actual = (
-                    await fixture.read("vd", vl * np.dtype(actual_vd_dtype).itemsize)
+                    await fixture.read(
+                        "vd",
+                        vl * np.dtype(actual_vd_dtype).itemsize
+                    )
                 ).view(actual_vd_dtype)
 
                 # Buffer choice for reference:
@@ -2213,9 +2428,10 @@ async def float_misc_op(dut):
                 vec_in = vs2_data
 
                 libc = ctypes.CDLL(None)
-                if rm_str != "rmm" and rm_str in RM_MAP and RM_MAP[rm_str] is not None:
+                if rm_str != "rmm" and rm_str in RM_MAP and RM_MAP[
+                        rm_str] is not None:
                     libc.fesetround(RM_MAP[rm_str])
-                    
+
                 if is_move:
                     expected = expected_fn(in1_data[0], vl)
                 elif has_mask:
@@ -2224,7 +2440,7 @@ async def float_misc_op(dut):
                     expected = expected_fn(vec_in, in1_data[0])
                 else:
                     expected = expected_fn(vec_in)
-                    
+
                 if hasattr(libc, "fesetround"):
                     libc.fesetround(0)
 
@@ -2239,7 +2455,9 @@ async def float_misc_op(dut):
                 debug_msg += f"expected: {expected}\nactual: {actual}"
 
                 np.testing.assert_array_equal(
-                    actual, expected.astype(actual_vd_dtype), err_msg=debug_msg
+                    actual,
+                    expected.astype(actual_vd_dtype),
+                    err_msg=debug_msg
                 )
 
 
@@ -2271,9 +2489,8 @@ async def float_convert_op(dut):
         (
             "vfcvt_xu_f_v_test.elf",
             FLOAT_SAME_TYPE_TEST_CASES,
-            lambda x: np.clip(np.round(x), 0, np.iinfo(np.uint32).max).astype(
-                np.uint32
-            ),
+            lambda x: np.clip(np.round(x), 0,
+                              np.iinfo(np.uint32).max).astype(np.uint32),
             np.float32,
             np.uint32,
         ),
@@ -2287,9 +2504,8 @@ async def float_convert_op(dut):
         (
             "vfcvt_rtz_xu_f_v_test.elf",
             FLOAT_SAME_TYPE_TEST_CASES,
-            lambda x: np.clip(np.trunc(x), 0, np.iinfo(np.uint32).max).astype(
-                np.uint32
-            ),
+            lambda x: np.clip(np.trunc(x), 0,
+                              np.iinfo(np.uint32).max).astype(np.uint32),
             np.float32,
             np.uint32,
         ),
@@ -2298,10 +2514,15 @@ async def float_convert_op(dut):
     test_binaries_rm = []
     for binary, cases, fn, in_type, out_type in test_binaries:
         if "rtz" in binary:
-            test_binaries_rm.append((binary, cases, fn, in_type, out_type, "rtz"))
+            test_binaries_rm.append(
+                (binary, cases, fn, in_type, out_type, "rtz")
+            )
         else:
             for rm in rms:
-                test_binaries_rm.append((binary.replace(".elf", f"_{rm}.elf"), cases, fn, in_type, out_type, rm))
+                test_binaries_rm.append((
+                    binary.replace(".elf", f"_{rm}.elf"), cases, fn, in_type,
+                    out_type, rm
+                ))
 
     with tqdm.tqdm(test_binaries_rm) as pbar:
         for test_binary, test_cases, expected_fn, in_dtype, out_dtype, rm_str in pbar:
@@ -2331,9 +2552,11 @@ async def float_convert_op(dut):
                 await fixture.run_to_halt()
 
                 actual = (
-                    await fixture.read("vd", vl * np.dtype(out_dtype).itemsize)
+                    await
+                    fixture.read("vd",
+                                 vl * np.dtype(out_dtype).itemsize)
                 ).view(out_dtype)
-                
+
                 if out_dtype == np.float32:
                     # Int to float conversion (vfcvt_f_x) is exact unless large int
                     expected = expected_fn(vs2_data)
@@ -2347,13 +2570,16 @@ async def float_convert_op(dut):
                         res = np.ceil(vs2_data)
                     elif rm_str == "rmm":
                         res = np.trunc(vs2_data + np.copysign(0.5, vs2_data))
-                    else: # rne
+                    else:  # rne
                         res = np.round(vs2_data)
-                        
+
                     if out_dtype in (np.uint32, np.uint16, np.uint8):
                         res = np.clip(res, 0, np.iinfo(out_dtype).max)
                     else:
-                        res = np.clip(res, np.iinfo(out_dtype).min, np.iinfo(out_dtype).max)
+                        res = np.clip(
+                            res,
+                            np.iinfo(out_dtype).min,
+                            np.iinfo(out_dtype).max
+                        )
                     expected = res.astype(out_dtype)
                 np.testing.assert_array_equal(actual, expected)
-

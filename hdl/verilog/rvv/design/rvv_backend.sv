@@ -1,6 +1,7 @@
 `ifndef HDL_VERILOG_RVV_DESIGN_RVV_SVH
 `include "rvv_backend.svh"
 `endif
+
 `ifndef RVV_ASSERT__SVH
 `include "rvv_backend_sva.svh"
 `endif
@@ -23,12 +24,32 @@ module rvv_backend
     uop_lsu_lsu2rvv,
     uop_lsu_ready_rvv2lsu,
 
+`ifdef ZVT_ON
+    uop_vme2lsu_vld,
+    uop_vme2lsu,
+    uop_vme2lsu_rdy,
+
+    uop_lsu2vme_vld,
+    uop_lsu2vme,
+    uop_lsu2vme_rdy,
+    vme_lsuflush_vld,
+    vme_lsuflush_rdy,
+
+    vmeRtVld,
+    vmeRt,
+    vmeRtRdy,
+`endif
+
     rt_xrf_valid_rvv2rvs,
     rt_rvs_rvv2rvs,
     rt_rvs_ready_rvs2rvv,
 
 `ifdef ZVE32F_ON
     async_frd_valid,
+  `ifdef TB_SUPPORT
+    async_frd_pc,
+  `endif
+    async_frd_rob_tag,
     async_frd_addr,
     async_frd_data,
     async_frd_ready,
@@ -75,7 +96,22 @@ module rvv_backend
     input   logic         [`NUM_LSU-1:0]          uop_lsu_valid_lsu2rvv;
     input   UOP_LSU2RVV_t [`NUM_LSU-1:0]          uop_lsu_lsu2rvv;
     output  logic         [`NUM_LSU-1:0]          uop_lsu_ready_rvv2lsu;
-
+`ifdef ZVT_ON
+  // VME2LSU
+    output  logic                                 uop_vme2lsu_vld;
+    output  UOP_VME2LSU_t                         uop_vme2lsu;
+    input   logic                                 uop_vme2lsu_rdy;
+  // LSU2VME
+    input   logic                                 uop_lsu2vme_vld;
+    input   UOP_LSU2VME_t                         uop_lsu2vme;
+    output  logic                                 uop_lsu2vme_rdy;
+    input   logic                                 vme_lsuflush_vld;
+    output  logic                                 vme_lsuflush_rdy;
+  // ZVT retire
+    output logic                                  vmeRtVld;
+    output VMERT_t                                vmeRt;
+    input  logic                                  vmeRtRdy;
+`endif
 // RT to XRF. 
     output  logic         [`NUM_RT_UOP-1:0]       rt_xrf_valid_rvv2rvs;
     output  RT2RVS_t      [`NUM_RT_UOP-1:0]       rt_rvs_rvv2rvs;
@@ -83,10 +119,14 @@ module rvv_backend
 
 // RT to FRF. 
 `ifdef ZVE32F_ON
-    output  logic [`NUM_RT_UOP-1:0]                           async_frd_valid;
-    output  logic [`NUM_RT_UOP-1:0][`REGFILE_INDEX_WIDTH-1:0] async_frd_addr;
-    output  logic [`NUM_RT_UOP-1:0][`XLEN-1:0]                async_frd_data;
-    input   logic [`NUM_RT_UOP-1:0]                           async_frd_ready;
+    output  logic [`NUM_RT_UOP-1:0]                     async_frd_valid;
+  `ifdef TB_SUPPORT
+    output  logic [`NUM_RT_UOP-1:0][`PC_WIDTH-1:0]      async_frd_pc;
+  `endif
+    output  logic [`NUM_RT_UOP-1:0][`ROB_TAG_WIDTH-1:0] async_frd_rob_tag;
+    output  logic [`NUM_RT_UOP-1:0][`REGIDX_WIDTH-1:0]  async_frd_addr;
+    output  logic [`NUM_RT_UOP-1:0][`XLEN-1:0]          async_frd_data;
+    input   logic [`NUM_RT_UOP-1:0]                     async_frd_ready;
 `endif
 
 // RT to VCSR.vxsat
@@ -110,17 +150,24 @@ module rvv_backend
     output  RVVConfigState                        vector_csr;
     input   logic                                 vcsr_ready;
 
-// retire information
+// Retire information:
+// Decoder retires for the reserved instructions.
+// RVV.ROB retires for the normal instructions.
+// They both need to retire instruction to RetirementBuffer for synthesis.
+// Once the test is passed, delete TB_SUPPORT and else-block
+  `ifdef TB_SUPPORT
+    output  logic     [`NUM_RT_UOP+`NUM_DE_INST-1:0]  rd_valid_rob2rt_o;
+    output  ROB2RT_t  [`NUM_RT_UOP+`NUM_DE_INST-1:0]  rd_rob2rt_o;
+  `else
     output  logic     [`NUM_RT_UOP-1:0]               rd_valid_rob2rt_o;
     output  ROB2RT_t  [`NUM_RT_UOP-1:0]               rd_rob2rt_o;
-
+  `endif
+    
 // rvv_backend is not active.(IDLE)
     output  logic                                 rvv_idle;
 
-
 // ---internal signals definition-------------------------------------
   // RVV frontend to command queue
-    logic         [`ISSUE_LANE-1:0]       cq_almost_full;
     logic         [`ISSUE_LANE-1:0]       insts_ready;  
     logic         [$clog2(`CQ_DEPTH):0]   used_count_cq; 
   // Command queue to Decode in DE1 stage
@@ -132,6 +179,9 @@ module rvv_backend
 
     logic         [`NUM_DE_INST-1:0]      lcmd_valid_de2lcq;
     LCMD_t        [`NUM_DE_INST-1:0]      lcmd_de2lcq;
+
+    logic         [`NUM_DE_INST-1:0]      de2rt_valid;
+    ROB2RT_t      [`NUM_DE_INST-1:0]      de2rt_data;
   // Legal command queue to Decode in DE2 stage
     logic         [`NUM_DE_INST-1:0]      lcmd_valid_lcq2de;
     LCMD_t        [`NUM_DE_INST-1:0]      lcmd_lcq2de;
@@ -142,7 +192,6 @@ module rvv_backend
   // Decode to uop queue
     logic         [`NUM_DE_UOP-1:0]       push_de2uq;
     UOP_QUEUE_t   [`NUM_DE_UOP-1:0]       uop_de2uq;
-    logic         [`NUM_DE_UOP-1:0]       fifo_almost_full_uq2de;
     logic         [`NUM_DE_UOP-1:0]       uq_ready;
   // Uop queue to dispatch
     logic                                 uq_empty;
@@ -153,41 +202,41 @@ module rvv_backend
 
   // Dispatch to RS
     // ALU_RS
-    logic         [`NUM_DP_UOP-1:0]       alu_rs_almost_full;
     logic         [`NUM_DP_UOP-1:0]       rs_valid_dp2alu;
     ALU_RS_t      [`NUM_DP_UOP-1:0]       rs_dp2alu;
     logic         [`NUM_DP_UOP-1:0]       rs_ready_alu2dp;
     // PMTRDT_RS  
-    logic         [`NUM_DP_UOP-1:0]       pmtrdt_rs_almost_full;
     logic         [`NUM_DP_UOP-1:0]       rs_valid_dp2pmtrdt;
     PMT_RDT_RS_t  [`NUM_DP_UOP-1:0]       rs_dp2pmtrdt;
     logic         [`NUM_DP_UOP-1:0]       rs_ready_pmtrdt2dp;
     // MUL_RS
-    logic         [`NUM_DP_UOP-1:0]       mul_rs_almost_full;
     logic         [`NUM_DP_UOP-1:0]       rs_valid_dp2mul;
     MUL_RS_t      [`NUM_DP_UOP-1:0]       rs_dp2mul;
     logic         [`NUM_DP_UOP-1:0]       rs_ready_mul2dp;
     // DIV_RS
-    logic         [`NUM_DP_UOP-1:0]       div_rs_almost_full;
     logic         [`NUM_DP_UOP-1:0]       rs_valid_dp2div;
     DIV_RS_t      [`NUM_DP_UOP-1:0]       rs_dp2div;
     logic         [`NUM_DP_UOP-1:0]       rs_ready_div2dp;
 `ifdef ZVE32F_ON
     // FMA_RS
-    logic         [`NUM_DP_UOP-1:0]       fma_rs_almost_full;
-    logic         [`NUM_DP_UOP-1:0]       rs_valid_dp2fma;
-    FMA_RS_t      [`NUM_DP_UOP-1:0]       rs_dp2fma;
-    logic         [`NUM_DP_UOP-1:0]       rs_ready_fma2dp;
+    logic         [`NUM_DP_UOP-1:0]       rs_valid_dp2falu;
+    FALU_RS_t     [`NUM_DP_UOP-1:0]       rs_dp2falu;
+    logic         [`NUM_DP_UOP-1:0]       rs_ready_falu2dp;
+`endif
+`ifdef ZVT_ON
+    // ZVT_RS
+    logic         [`NUM_DP_UOP-1:0]       zvt_rs_almost_full;
+    logic         [`NUM_DP_UOP-1:0]       rs_valid_dp2zvt;
+    ZVT_RS_t      [`NUM_DP_UOP-1:0]       rs_dp2zvt;
+    logic         [`NUM_DP_UOP-1:0]       rs_ready_zvt2dp;
 `endif
     // LSU_RS
-    logic         [`NUM_DP_UOP-1:0]       lsu_rs_almost_full;
     logic                                 lsu_rs_empty;
     logic         [`NUM_LSU-1:0]          lsu_rs_almost_empty;
     logic         [`NUM_DP_UOP-1:0]       rs_valid_dp2lsu;
     UOP_RVV2LSU_t [`NUM_DP_UOP-1:0]       rs_dp2lsu;
     logic         [`NUM_DP_UOP-1:0]       rs_ready_lsu2dp;
     // LSU MAP INFO
-    logic         [`NUM_DP_UOP-1:0]       mapinfo_almost_full;
     logic         [`NUM_DP_UOP-1:0]       mapinfo_valid_dp2lsu;
     LSU_MAP_INFO_t  [`NUM_DP_UOP-1:0]     mapinfo_dp2lsu;
     logic         [`NUM_DP_UOP-1:0]       mapinfo_ready_lsu2dp;
@@ -218,11 +267,18 @@ module rvv_backend
     DIV_RS_t      [`NUM_DIV-1:0]          uop_rs2div;
     logic         [`NUM_DIV-1:0]          fifo_almost_empty_rs2div;
 `ifdef ZVE32F_ON
-  // FMA_RS to FMA
-    logic         [`NUM_FMA-1:0]          pop_fma2rs;
-    logic         [`NUM_FMA-1:0]          uop_valid_rs2fma;
-    FMA_RS_t      [`NUM_FMA-1:0]          uop_rs2fma;
-    logic         [`NUM_FMA-1:0]          fifo_almost_empty_rs2fma;
+  // FALU_RS to FALU
+    logic         [`NUM_FALU-1:0]         pop_falu2rs;
+    logic         [`NUM_FALU-1:0]         uop_valid_rs2falu;
+    FALU_RS_t     [`NUM_FALU-1:0]         uop_rs2falu;
+    logic         [`NUM_FALU-1:0]         fifo_almost_empty_rs2falu;
+`endif
+`ifdef ZVT_ON
+  // ZVT_RS to ZVT
+    logic         [`ZVT_LMUL-1:0]         pop_zvt2rs;
+    logic         [`ZVT_LMUL-1:0]         uop_valid_rs2zvt;
+    ZVT_RS_t      [`ZVT_LMUL-1:0]         uop_rs2zvt;
+    logic         [`ZVT_LMUL-1:0]         fifo_almost_empty_rs2zvt;
 `endif
   // LSU mapinfo
     logic         [`NUM_LSU-1:0]          mapinfo_valid;
@@ -250,17 +306,17 @@ module rvv_backend
     logic         [`NUM_PU-1:0]           res_ready_arb2pu;
   // ARB
   `ifdef ARBITER_ON
-    logic         [`NUM_PU-1:`NUM_LSU]    req_ari;
-    logic         [`NUM_PU-1:0]           req_arb;
-    logic         [`NUM_PU-1:0]           grant_arb;
-    PU2ROB_t      [`NUM_PU-1:`NUM_LSU]    item_ari; 
-    PU2ROB_t      [`NUM_PU-1:0]           item_arb; 
-    logic         [`NUM_PU-1:`NUM_LSU]    res_ff_full;
-    logic         [`NUM_PU-1:`NUM_LSU]    res_ff_empty;
+    logic     [`NUM_PU-1:`NUM_PU_NOPINGPONG]  req_ari;
+    logic     [`NUM_PU-1:0]                   req_arb;
+    logic     [`NUM_PU-1:0]                   grant_arb;
+    PU2ROB_t  [`NUM_PU-1:`NUM_PU_NOPINGPONG]  item_ari; 
+    PU2ROB_t  [`NUM_PU-1:0]                   item_arb; 
+    logic     [`NUM_PU-1:`NUM_PU_NOPINGPONG]  res_ff_empty;
   `endif
   // ARB to ROB
-    logic         [`NUM_SMPORT-1:0]       res_valid_arb2rob;
-    PU2ROB_t      [`NUM_SMPORT-1:0]       res_arb2rob;
+    logic         [`NUM_SMPORT-1:0]                   res_valid_arb2rob;
+    PU2ROB_t      [`NUM_SMPORT-1:0]                   res_arb2rob;
+    logic         [`NUM_SMPORT-1:0][$clog2(`VLENB):0] res_ff_tail_index;
   // ALU result
     logic         [`NUM_ALU-1:0]          res_valid_alu;
     PU2ROB_t      [`NUM_ALU-1:0]          res_alu;
@@ -278,21 +334,32 @@ module rvv_backend
     PU2ROB_t      [`NUM_DIV-1:0]          res_div;
     logic         [`NUM_DIV-1:0]          res_ready_div;
 `ifdef ZVE32F_ON
-  // FMA result
-    logic         [`NUM_FMA-1:0]          res_valid_fma;
-    PU2ROB_t      [`NUM_FMA-1:0]          res_fma;
-    logic         [`NUM_FMA-1:0]          res_ready_fma;
+  // FALU result
+    logic         [`NUM_FALU-1:0]         res_valid_falu;
+    PU2ROB_t      [`NUM_FALU-1:0]         res_falu;
+    logic         [`NUM_FALU-1:0]         res_ready_falu;
 `endif
   // LSU result
-    logic         [`NUM_LSU-1:0]          res_valid_lsu;
-    PU2ROB_t      [`NUM_LSU-1:0]          res_lsu;
-    logic         [`NUM_LSU-1:0]          res_ready_lsu;
+    logic         [`NUM_LSU-1:0]          	    res_valid_lsu;
+    PU2ROB_t      [`NUM_LSU-1:0]          	    res_lsu;
+    logic         [`NUM_LSU-1:0][$clog2(`VLENB):0]  ff_tail_index;
+    logic         [`NUM_LSU-1:0]          	    res_ready_lsu;
+`ifdef ZVT_ON
+  // VME2RVV
+    logic                                 res_vme2rvv_vld;
+    PU2ROB_t                              res_vme2rvv;
+    logic                                 res_vme2rvv_rdy;
+  // ZVT to Retire
+    logic                                 zvtFpexpVld;
+    RVFEXP_t                              zvtFpexp;
+    logic                                 zvtFpexpRdy;
+`endif
   // DP to VRF
-    logic [`NUM_DP_VRF-1:0][`REGFILE_INDEX_WIDTH-1:0] rd_index_dp2vrf;          
-    logic [`NUM_DP_VRF-1:0][`VLEN-1:0]                rd_data_vrf2dp;
-    logic [`VLEN-1:0]                                 v0_mask_vrf2dp;
+    logic [`NUM_DP_VRF-1:0][`REGIDX_WIDTH-1:0]  rd_index_dp2vrf;          
+    logic [`NUM_DP_VRF-1:0][`VLEN-1:0]          rd_data_vrf2dp;
+    logic [`VLEN-1:0]                           v0_mask_vrf2dp;
   // PMT to VRF
-    logic [`REGFILE_INDEX_WIDTH-1:0]      rd_index_pmt2vrf;          
+    logic [`REGIDX_WIDTH-1:0]             rd_index_pmt2vrf;          
     logic [`VLEN-1:0]                     rd_data_vrf2pmt;
   // ROB to dispatch
     ROB2DP_t      [`ROB_DEPTH-1:0]        uop_rob2dp;
@@ -302,6 +369,8 @@ module rvv_backend
     ROB2RT_t      [`NUM_RT_UOP-1:0]       rd_rob2rt;
     logic         [`NUM_RT_UOP-1:0]       rd_ready_rt2rob;
     logic         [`ROB_DEPTH_WIDTH-1:0]  rob_entry_rob2rt;
+    logic         [`NUM_RT_UOP-1:0]       rvvrob2rt_valid;
+    ROB2RT_t      [`NUM_RT_UOP-1:0]       rvvrob2rt_data;
   // RT to VRF
     logic         [`NUM_RT_UOP-1:0]       wr_valid_rt2vrf;
     RT2VRF_t      [`NUM_RT_UOP-1:0]       wr_data_rt2vrf;
@@ -311,8 +380,16 @@ module rvv_backend
     logic                                 is_trapping;
     logic                                 trap_ready_rob2rmp;   
     logic                                 trap_flush_rvv;
-  
-    genvar                                i;
+
+`ifdef ZVT_ON
+  // ZVT busy
+    logic                                 zvtBusy;
+`endif
+
+`ifdef RVVI_ON
+  // 32 VRF value.
+    logic    [`NUM_VRF-1:0][`VLEN-1:0]    vrf_data;
+`endif
 
 // ---code start------------------------------------------------------
   // Command queue
@@ -321,21 +398,23 @@ module rvv_backend
         .M            (`ISSUE_LANE),
         .N            (`NUM_DE_INST),
         .ASYNC_RSTN   (1'b1),
-        .DEPTH        (`CQ_DEPTH)
+        .DEPTH        (`CQ_DEPTH),
+        .CHAOS_PUSH   (1'b1)
     ) u_command_queue (
       // global
         .clk          (clk),
         .rst_n        (rst_n),
       // write
         .push         (insts_valid_rvs2cq & insts_ready_cq2rvs),
+        .pushRdy      (insts_ready),
         .datain       (insts_rvs2cq),
       // read
         .pop          (pop_de2cq),
         .dataout      (inst_cq2de),
       // fifo status
-        .full         (),
-        .almost_full  (cq_almost_full),
         .empty        (fifo_empty_cq2de),
+        .full         (),
+        .almost_full  (),
         .almost_empty (fifo_almost_empty_cq2de),
         .clear        (trap_flush_rvv),
         .fifo_data    (),
@@ -344,16 +423,15 @@ module rvv_backend
         .entry_count  (used_count_cq)
     );
 
-    assign insts_ready = ~cq_almost_full;
-    assign insts_ready_cq2rvs = is_trapping ? 'b0 : insts_ready;
-    
+  `ifndef PRECISE_RVVTRAP
+    assign insts_ready_cq2rvs     = trap_flush_rvv ? 'b0 : insts_ready;
+    // output the remaining count in CQ
+    assign remaining_count_cq2rvs = trap_flush_rvv ? 'b0 : `CQ_DEPTH - used_count_cq;
+  `else
+    assign insts_ready_cq2rvs     = is_trapping ? 'b0 : insts_ready;
     // output the remaining count in CQ
     assign remaining_count_cq2rvs = is_trapping ? 'b0 : `CQ_DEPTH - used_count_cq;
-
-  `ifdef ASSERT_ON
-    PushToCMDQueue: `rvv_expect((insts_valid_rvs2cq & insts_ready_cq2rvs) inside {4'b1111, 4'b0111, 4'b0011, 4'b0001, 4'b0000})
-      else $error("Push to command queue out-of-order: %4b.", $sampled(insts_valid_rvs2cq & insts_ready_cq2rvs));
-  `endif // ASSERT_ON
+  `endif
 
   // Decode unit in DE1 stage
     assign inst_valid_cq2de = ~(fifo_almost_empty_cq2de | fifo_almost_full_lcq2de);
@@ -364,7 +442,9 @@ module rvv_backend
       .inst_valid         (inst_valid_cq2de),
       .inst               (inst_cq2de),
       .lcmd_valid         (lcmd_valid_de2lcq),
-      .lcmd               (lcmd_de2lcq)
+      .lcmd               (lcmd_de2lcq),
+      .de2rt_valid        (de2rt_valid),
+      .de2rt_data         (de2rt_data)
     );
   
   // Legal Command Queue
@@ -381,6 +461,7 @@ module rvv_backend
         .rst_n            (rst_n),
       // write
         .push             (lcmd_valid_de2lcq),
+        .pushRdy          (),
         .datain           (lcmd_de2lcq),
       // read
         .pop              (pop_de2lcq),
@@ -426,13 +507,14 @@ module rvv_backend
         .rst_n            (rst_n),
       // write
         .push             (push_de2uq),
+        .pushRdy          (uq_ready),
         .datain           (uop_de2uq),
       // read
         .pop              (uop_valid_uop2dp & uop_ready_dp2uop),
         .dataout          (uop_uop2dp),
       // fifo status
         .full             (),
-        .almost_full      (fifo_almost_full_uq2de),
+        .almost_full      (),
         .empty            (uq_empty),
         .almost_empty     (uq_almost_empty),
         .clear            (trap_flush_rvv),
@@ -442,7 +524,6 @@ module rvv_backend
         .entry_count      ()
     );
    
-    assign uq_ready = ~fifo_almost_full_uq2de;
     assign uop_valid_uop2dp = ~uq_almost_empty;
 
   `ifdef ASSERT_ON
@@ -489,10 +570,16 @@ module rvv_backend
         .rs_dp2div            (rs_dp2div),
         .rs_ready_div2dp      (rs_ready_div2dp),
         `ifdef ZVE32F_ON
-        // FMA_RS
-        .rs_valid_dp2fma      (rs_valid_dp2fma),
-        .rs_dp2fma            (rs_dp2fma),
-        .rs_ready_fma2dp      (rs_ready_fma2dp),
+        // FALU_RS
+        .rs_valid_dp2falu      (rs_valid_dp2falu),
+        .rs_dp2falu            (rs_dp2falu),
+        .rs_ready_falu2dp      (rs_ready_falu2dp),
+        `endif
+        `ifdef ZVT_ON
+        // ZVT_RS
+        .rs_valid_dp2zvt       (rs_valid_dp2zvt),
+        .rs_dp2zvt             (rs_dp2zvt),
+        .rs_ready_zvt2dp       (rs_ready_zvt2dp),
         `endif
         // LSU_RS
         .rs_valid_dp2lsu      (rs_valid_dp2lsu),
@@ -530,13 +617,14 @@ module rvv_backend
         .rst_n        (rst_n),
       // write
         .push         (rs_valid_dp2alu),
+        .pushRdy      (rs_ready_alu2dp),
         .datain       (rs_dp2alu),
       // read
         .pop          (pop_alu2rs),
         .dataout      (uop_rs2alu),
       // fifo status
         .full         (),
-        .almost_full  (alu_rs_almost_full),
+        .almost_full  (),
         .empty        (),
         .almost_empty (fifo_almost_empty_rs2alu),
         .clear        (trap_flush_rvv),
@@ -545,8 +633,6 @@ module rvv_backend
         .rptr         (),
         .entry_count  ()
     );
-
-    assign rs_ready_alu2dp = ~alu_rs_almost_full;
 
   `ifdef ASSERT_ON
     PopFromAluRSQueue: `rvv_expect((pop_alu2rs) inside {2'b11, 2'b01, 2'b00})
@@ -567,13 +653,14 @@ module rvv_backend
         .rst_n            (rst_n),
       // write
         .push             (rs_valid_dp2pmtrdt),
+        .pushRdy          (rs_ready_pmtrdt2dp),
         .datain           (rs_dp2pmtrdt),
       // read
         .pop              (pop_pmtrdt2rs),
         .dataout          (uop_rs2pmtrdt),
       // fifo status
         .full             (),
-        .almost_full      (pmtrdt_rs_almost_full),
+        .almost_full      (),
         .empty            (),
         .almost_empty     (fifo_almost_empty_rs2pmtrdt),
         .clear            (trap_flush_rvv),
@@ -582,8 +669,6 @@ module rvv_backend
         .rptr             (),
         .entry_count      ()
     );
-
-    assign rs_ready_pmtrdt2dp = ~pmtrdt_rs_almost_full;
 
   `ifdef ASSERT_ON
      PopFromPmtrdtRSQueue: `rvv_expect((pop_pmtrdt2rs) inside {1'b1, 1'b0})
@@ -595,8 +680,8 @@ module rvv_backend
         .T              (MUL_RS_t),
         .M              (`NUM_DP_UOP),
         .N              (`NUM_MUL),
-        .ASYNC_RSTN     (1'b1),
         .DEPTH          (`MUL_RS_DEPTH),
+        .ASYNC_RSTN     (1'b1),
         .CHAOS_PUSH     (1'b1)
     ) u_mul_rs (
       // global
@@ -604,13 +689,14 @@ module rvv_backend
         .rst_n          (rst_n),
       // write
         .push           (rs_valid_dp2mul),
+        .pushRdy        (rs_ready_mul2dp),
         .datain         (rs_dp2mul),
       // read
         .pop            (pop_mul2rs),
         .dataout        (uop_rs2mul),
       // fifo status
         .full           (),
-        .almost_full    (mul_rs_almost_full),
+        .almost_full    (),
         .empty          (fifo_empty_rs2mul),
         .almost_empty   (fifo_almost_empty_rs2mul),
         .clear          (trap_flush_rvv),
@@ -619,8 +705,6 @@ module rvv_backend
         .rptr           (),
         .entry_count    ()
     );
-
-    assign rs_ready_mul2dp = ~mul_rs_almost_full;
 
   `ifdef ASSERT_ON
      PopFromMulRSQueue: `rvv_expect((pop_mul2rs) inside {2'b11, 2'b01, 2'b00})
@@ -632,8 +716,8 @@ module rvv_backend
         .T              (DIV_RS_t),
         .M              (`NUM_DP_UOP),
         .N              (`NUM_DIV),
-        .ASYNC_RSTN     (1'b1),
         .DEPTH          (`DIV_RS_DEPTH),
+        .ASYNC_RSTN     (1'b1),
         .CHAOS_PUSH     (1'b1)
     ) u_div_rs (
       // global
@@ -641,13 +725,14 @@ module rvv_backend
         .rst_n          (rst_n),
       // write
         .push           (rs_valid_dp2div),
+        .pushRdy        (rs_ready_div2dp),
         .datain         (rs_dp2div),
       // read
         .pop            (pop_div2rs),
         .dataout        (uop_rs2div),
       // fifo status
         .full           (),
-        .almost_full    (div_rs_almost_full),
+        .almost_full    (),
         .empty          (),
         .almost_empty   (fifo_almost_empty_rs2div),
         .clear          (trap_flush_rvv),
@@ -657,37 +742,69 @@ module rvv_backend
         .entry_count    ()
     );
 
-    assign rs_ready_div2dp = ~div_rs_almost_full;
-
   `ifdef ASSERT_ON
      PopFromDivRSQueue: `rvv_expect((pop_div2rs) inside {1'b1, 1'b0})
        else $error("Pop from DIV Reservation Station out-of-order: 0", $sampled(pop_div2rs));
   `endif // ASSERT_ON
 
   `ifdef ZVE32F_ON
-    // FMA RS
+    // FALU RS
     multi_fifo #(
-        .T              (FMA_RS_t),
+        .T              (FALU_RS_t),
         .M              (`NUM_DP_UOP),
-        .N              (`NUM_FMA),
+        .N              (`NUM_FALU),
         .ASYNC_RSTN     (1'b1),
-        .DEPTH          (`FMA_RS_DEPTH),
+        .DEPTH          (`FALU_RS_DEPTH),
         .CHAOS_PUSH     (1'b1)
-    ) u_fma_rs (
+    ) u_falu_rs (
       // global
         .clk            (clk),
         .rst_n          (rst_n),
       // write
-        .push           (rs_valid_dp2fma),
-        .datain         (rs_dp2fma),
+        .push           (rs_valid_dp2falu),
+        .pushRdy        (rs_ready_falu2dp),
+        .datain         (rs_dp2falu),
       // read
-        .pop            (pop_fma2rs),       
-        .dataout        (uop_rs2fma),       
+        .pop            (pop_falu2rs),       
+        .dataout        (uop_rs2falu),       
       // fifo status
         .full           (),
-        .almost_full    (fma_rs_almost_full),
+        .almost_full    (),
         .empty          (),
-        .almost_empty   (fifo_almost_empty_rs2fma),
+        .almost_empty   (fifo_almost_empty_rs2falu),
+        .clear          (trap_flush_rvv),
+        .fifo_data      (),
+        .wptr           (),
+        .rptr           (),
+        .entry_count    ()
+    );
+  `endif
+
+  `ifdef ZVT_ON
+    // ZVT RS
+    multi_fifo #(
+        .T              (ZVT_RS_t),
+        .M              (`NUM_DP_UOP),
+        .N              (`ZVT_LMUL),
+        .ASYNC_RSTN     (1'b1),
+        .DEPTH          (`ZVT_RS_DEPTH),
+        .CHAOS_PUSH     (1'b1)
+    ) u_zvt_rs (
+      // global
+        .clk            (clk),
+        .rst_n          (rst_n),
+      // write
+        .push           (rs_valid_dp2zvt),
+        .datain         (rs_dp2zvt),
+        .pushRdy        (),
+      // read
+        .pop            (pop_zvt2rs),       
+        .dataout        (uop_rs2zvt),       
+      // fifo status
+        .full           (),
+        .almost_full    (zvt_rs_almost_full),
+        .empty          (),
+        .almost_empty   (fifo_almost_empty_rs2zvt),
         .clear          (trap_flush_rvv),
         .fifo_data      (),
         .wptr           (),
@@ -695,27 +812,26 @@ module rvv_backend
         .entry_count    ()
     );
 
-    assign rs_ready_fma2dp  = ~fma_rs_almost_full;
+    assign rs_ready_zvt2dp  = ~zvt_rs_almost_full;
   `endif
 
-    // LSU RS
+    // LSU RS pop logic
     logic [`NUM_LSU-1:0] lsu_rs_pop;
-    generate
-        for (i=0; i<`NUM_LSU; i++) begin: gen_lsu_rs_pop
-            if (i==0) begin: gen_first
-                assign lsu_rs_pop[i] = uop_lsu_valid_rvv2lsu[i] & uop_lsu_ready_lsu2rvv[i];
-            end else begin: gen_i
-                assign lsu_rs_pop[i] = lsu_rs_pop[i-1] & uop_lsu_valid_rvv2lsu[i] & uop_lsu_ready_lsu2rvv[i];
-            end
+    for (genvar i=0; i<`NUM_LSU; i++) begin: gen_lsu_rs_pop
+        if (i==0) begin: gen_first
+            assign lsu_rs_pop[i] = uop_lsu_valid_rvv2lsu[i] & uop_lsu_ready_lsu2rvv[i];
+        end else begin: gen_i
+            assign lsu_rs_pop[i] = lsu_rs_pop[i-1] & uop_lsu_valid_rvv2lsu[i] & uop_lsu_ready_lsu2rvv[i];
         end
-    endgenerate
+    end
 
+    // LSU RS
     multi_fifo #(
         .T            (UOP_RVV2LSU_t),
         .M            (`NUM_DP_UOP),
         .N            (`NUM_LSU),
-        .ASYNC_RSTN   (1'b1),
         .DEPTH        (`LSU_RS_DEPTH),
+        .ASYNC_RSTN   (1'b1),
         .CHAOS_PUSH   (1'b1)
     ) u_lsu_rs (
       // global
@@ -723,13 +839,14 @@ module rvv_backend
         .rst_n        (rst_n),
       // write
         .push         (rs_valid_dp2lsu),
+        .pushRdy      (rs_ready_lsu2dp),
         .datain       (rs_dp2lsu),
       // read
         .pop          (lsu_rs_pop),
         .dataout      (uop_lsu_rvv2lsu),
       // fifo status
         .full         (),
-        .almost_full  (lsu_rs_almost_full),
+        .almost_full  (),
         .empty        (lsu_rs_empty),
         .almost_empty (lsu_rs_almost_empty),
         .clear        (trap_flush_rvv),
@@ -738,29 +855,25 @@ module rvv_backend
         .rptr         (),
         .entry_count  ()
     );
-    // LSU RS full signal for dispatch unit
-    assign rs_ready_lsu2dp = ~lsu_rs_almost_full;
-
     // output valid and data to LSU
     logic [`NUM_LSU-1:0] lsu_rs_valid_pre;
     assign lsu_rs_valid_pre = ~lsu_rs_almost_empty;
-    generate
-        for (i=0; i<`NUM_LSU; i++) begin: gen_lsu_valid
-            if (i==0) begin: gen_first
-                assign uop_lsu_valid_rvv2lsu[i] = lsu_rs_valid_pre[i];
-            end else begin: gen_i
-                assign uop_lsu_valid_rvv2lsu[i] = lsu_rs_valid_pre[i] & (uop_lsu_valid_rvv2lsu[i-1] & uop_lsu_ready_lsu2rvv[i-1]);
-            end
+
+    for (genvar i=0; i<`NUM_LSU; i++) begin: gen_lsu_valid
+        if (i==0) begin: gen_first
+            assign uop_lsu_valid_rvv2lsu[i] = lsu_rs_valid_pre[i];
+        end else begin: gen_i
+            assign uop_lsu_valid_rvv2lsu[i] = lsu_rs_valid_pre[i] & (uop_lsu_valid_rvv2lsu[i-1] & uop_lsu_ready_lsu2rvv[i-1]);
         end
-    endgenerate
+    end
 
     // LSU MAP INFO
     multi_fifo #(
         .T            (LSU_MAP_INFO_t),
         .M            (`NUM_DP_UOP),
         .N            (`NUM_LSU),
+        .DEPTH        (`LSUMAP_DEPTH),
         .ASYNC_RSTN   (1'b1),
-        .DEPTH        (`LSU_RS_DEPTH),
         .CHAOS_PUSH   (1'b1)
     ) u_lsu_map_info (
       // global
@@ -768,13 +881,14 @@ module rvv_backend
         .rst_n        (rst_n),
       // write
         .push         (mapinfo_valid_dp2lsu),
+        .pushRdy      (mapinfo_ready_lsu2dp),
         .datain       (mapinfo_dp2lsu),
       // read
         .pop          (pop_mapinfo),
         .dataout      (mapinfo),
       // fifo status
         .full         (),
-        .almost_full  (mapinfo_almost_full),
+        .almost_full  (),
         .empty        (mapinfo_empty),
         .almost_empty (mapinfo_almost_empty),
         .clear        (trap_flush_rvv),
@@ -784,8 +898,17 @@ module rvv_backend
         .entry_count  ()
     );
 
-    assign mapinfo_ready_lsu2dp = ~mapinfo_almost_full;
+`ifndef PRECISE_RVVTRAP
+    assign uop_lsu_valid = uop_lsu_valid_lsu2rvv;
 
+    for (genvar i=0;i<`NUM_LSU;i++) begin: get_uop_lsu
+      assign uop_lsu[i].trap_valid = 'b0;
+      assign uop_lsu[i].uop_lsu2rvv = uop_lsu_lsu2rvv[i];
+    end
+
+    // ready signal for LSU
+    assign uop_lsu_ready_rvv2lsu = trap_flush_rvv ? 'b0 : uop_lsu_ready;
+`else
   // trap handler
     // make sure all lsu uops before the trapping uop have been pushed into LSU_RES_FIFO 
     assign trap_en = trap_valid_rvs2rvv & (uop_lsu_valid_lsu2rvv=='b0) & (!lsu_res_almost_full[0]) & (!is_trapping);
@@ -802,31 +925,33 @@ module rvv_backend
     );
 
   // LSU feedback result
-    assign uop_lsu_valid = trap_en ? 'b1 : uop_lsu_valid_lsu2rvv;
+    assign uop_lsu_valid = uop_lsu_valid_lsu2rvv;
     
-    generate
-      assign uop_lsu[0].trap_valid = trap_en;
-      assign uop_lsu[0].uop_lsu2rvv = trap_en ? 'b0 : uop_lsu_lsu2rvv[0];
-      
-      for (i=1;i<`NUM_LSU;i++) begin: get_uop_lsu
-        assign uop_lsu[i].trap_valid = 'b0;
-        assign uop_lsu[i].uop_lsu2rvv = uop_lsu_lsu2rvv[i];
-      end
-    endgenerate
+    assign uop_lsu[0].trap_valid  = trap_en;
+    assign uop_lsu[0].uop_lsu2rvv = trap_en ? 'b0 : uop_lsu_lsu2rvv[0];
+    
+    for (genvar i=1;i<`NUM_LSU;i++) begin: get_uop_lsu
+      assign uop_lsu[i].trap_valid = 'b0;
+      assign uop_lsu[i].uop_lsu2rvv = uop_lsu_lsu2rvv[i];
+    end
+
+    // ready signal for LSU
+    assign uop_lsu_ready_rvv2lsu = is_trapping ? 'b0 : uop_lsu_ready;
+`endif
 
     multi_fifo #(
         .T            (UOP_LSU_t),
         .M            (`NUM_LSU),
         .N            (`NUM_LSU),
-        .ASYNC_RSTN   (1'b1),
         .DEPTH        (`NUM_LSU*2),
-        .CHAOS_PUSH   (1'b1)
+        .ASYNC_RSTN   (1'b1)
     ) u_lsu_res (
       // global
         .clk          (clk),
         .rst_n        (rst_n),
       // write
         .push         (uop_lsu_valid&uop_lsu_ready_rvv2lsu),
+        .pushRdy      (uop_lsu_ready),
         .datain       (uop_lsu),
       // read
         .pop          (pop_lsu_res),
@@ -842,9 +967,6 @@ module rvv_backend
         .rptr         (),
         .entry_count  ()
     );
-    // ready signal for LSU
-    assign uop_lsu_ready = ~lsu_res_almost_full;
-    assign uop_lsu_ready_rvv2lsu = is_trapping ? 'b0 : uop_lsu_ready;
 
   // PU, Process unit
     // ALU
@@ -920,22 +1042,52 @@ module rvv_backend
     );
 
   `ifdef ZVE32F_ON
-    // FMA
-    assign uop_valid_rs2fma = ~fifo_almost_empty_rs2fma;
-    rvv_backend_fma u_fma
+    // FALU
+    assign uop_valid_rs2falu = ~fifo_almost_empty_rs2falu;
+    rvv_backend_falu u_falu
     (  
       .clk                          (clk),
       .rst_n                        (rst_n),
-      // FMA_RS to FMA
-      .pop                          (pop_fma2rs),
-      .uop_valid                    (uop_valid_rs2fma),
-      .uop                          (uop_rs2fma),
-      // FMA to ROB
-      .result_valid                 (res_valid_fma),
-      .result                       (res_fma),
-      .result_ready                 (res_ready_fma),
+      // FALU_RS to FALU
+      .pop                          (pop_falu2rs),
+      .uop_valid                    (uop_valid_rs2falu),
+      .uop                          (uop_rs2falu),
+      // FALU to ROB
+      .result_valid                 (res_valid_falu),
+      .result                       (res_falu),
+      .result_ready                 (res_ready_falu),
       // trap-flush
       .trap_flush_rvv               (trap_flush_rvv)
+    );
+   `endif
+
+  `ifdef ZVT_ON
+    // ZVT
+    assign uop_valid_rs2zvt = ~fifo_almost_empty_rs2zvt;
+    zvt vme
+    (  
+      .clk                          (clk),
+      .rst_n                        (rst_n),
+      .uopVld                       (uop_valid_rs2zvt),
+      .uop                          (uop_rs2zvt),
+      .uopRdy                       (pop_zvt2rs),
+      .res_vme2rvv_vld              (res_vme2rvv_vld),
+      .res_vme2rvv                  (res_vme2rvv),
+      .res_vme2rvv_rdy              (res_vme2rvv_rdy),
+      .uop_vme2lsu_vld              (uop_vme2lsu_vld),
+      .uop_vme2lsu                  (uop_vme2lsu),
+      .uop_vme2lsu_rdy              (uop_vme2lsu_rdy),
+      .uop_lsu2vme_vld              (uop_lsu2vme_vld),
+      .uop_lsu2vme                  (uop_lsu2vme),
+      .uop_lsu2vme_rdy              (uop_lsu2vme_rdy),
+      .vmeRtVld                     (vmeRtVld),
+      .vmeRt                        (vmeRt),
+      .vmeRtRdy                     (vmeRtRdy),
+      .fpexpVld                     (zvtFpexpVld),
+      .fpexp                        (zvtFpexp),
+      .fpexpRdy                     (zvtFpexpRdy),
+      .flush                        (trap_flush_rvv),
+      .zvtBusy                      (zvtBusy)
     );
    `endif
 
@@ -953,6 +1105,7 @@ module rvv_backend
       .pop_lsu_res                  (pop_lsu_res),
       .result_valid                 (res_valid_lsu),
       .result                       (res_lsu),      
+      .ff_tail_index                (ff_tail_index),
       .result_ready                 (res_ready_lsu),
       .trap_valid_rmp2rob           (trap_valid_rmp2rob),
       .trap_rob_entry_rmp2rob       (trap_rob_entry_rmp2rob),
@@ -961,92 +1114,107 @@ module rvv_backend
 
     assign res_valid_pu2arb = {
                               `ifdef ZVE32F_ON
-                               res_valid_fma,
+                               res_valid_falu,
                               `endif
                                res_valid_div,
                                res_valid_pmtrdt,  
                                res_valid_mul,
                                res_valid_alu,
+                              `ifdef ZVT_ON
+                               res_vme2rvv_vld,
+                              `endif
                                res_valid_lsu
                               };
                              
     assign res_pu2arb = {
                         `ifdef ZVE32F_ON
-                         res_fma,
+                         res_falu,
                         `endif
                          res_div,
                          res_pmtrdt,
                          res_mul,
                          res_alu,
+                        `ifdef ZVT_ON
+                         res_vme2rvv,
+                        `endif
                          res_lsu
                         };
 
     assign {
            `ifdef ZVE32F_ON
-            res_ready_fma,
+            res_ready_falu,
            `endif
             res_ready_div,
             res_ready_pmtrdt,
             res_ready_mul,
             res_ready_alu,
+           `ifdef ZVT_ON
+            res_vme2rvv_rdy,
+           `endif
             res_ready_lsu 
            } = res_ready_arb2pu;
 
 `ifdef ARBITER_ON
-    generate
-      for(i=`NUM_LSU;i<`NUM_PU;i++) begin : gen_res_ff
-        multi_fifo #(
-            .T            (PU2ROB_t),
-            .M            (1),
-            .N            (1),
-            .ASYNC_RSTN   (1'b1),
-            .DEPTH        (2)
-        ) u_res_ff (
-          // global
-            .clk          (clk),
-            .rst_n        (rst_n),
-          // write
-            .push         (res_valid_pu2arb[i] & res_ready_arb2pu[i]),
-            .datain       (res_pu2arb[i]),
-          // read
-            .pop          (grant_arb[i]),
-            .dataout      (item_ari[i]),
-          // fifo status
-            .full         (res_ff_full[i]),
-            .almost_full  (),
-            .empty        (res_ff_empty[i]),
-            .almost_empty (),
-            .clear        (trap_flush_rvv),
-            .fifo_data    (),
-            .wptr         (),
-            .rptr         (),
-            .entry_count  ()
-        );
+    for(genvar i=`NUM_PU_NOPINGPONG;i<`NUM_PU;i++) begin : gen_res_ff
+      multi_fifo #(
+          .T            (PU2ROB_t),
+          .M            (1),
+          .N            (1),
+          .ASYNC_RSTN   (1'b1),
+          .DEPTH        (2)
+      ) u_res_ff (
+        // global
+          .clk          (clk),
+          .rst_n        (rst_n),
+        // write
+          .push         (res_valid_pu2arb[i] & res_ready_arb2pu[i]),
+          .pushRdy      (res_ready_arb2pu[i]),
+          .datain       (res_pu2arb[i]),
+        // read
+          .pop          (grant_arb[i]),
+          .dataout      (item_ari[i]),
+        // fifo status
+          .full         (),
+          .almost_full  (),
+          .empty        (res_ff_empty[i]),
+          .almost_empty (),
+          .clear        (trap_flush_rvv),
+          .fifo_data    (),
+          .wptr         (),
+          .rptr         (),
+          .entry_count  ()
+      );
 
-        assign res_ready_arb2pu[i] = !res_ff_full[i]; 
-        assign req_ari[i]          = !res_ff_empty[i];
-      end
-    endgenerate
+      assign req_ari[i] = !res_ff_empty[i];
+    end
 
-    assign res_ready_arb2pu[`NUM_LSU-1:0] = ~res_valid_lsu | grant_arb[`NUM_LSU-1:0];
+    assign res_ready_arb2pu[`NUM_PU_NOPINGPONG-1:0] = grant_arb[`NUM_PU_NOPINGPONG-1:0] |
+                                                      ~{
+                                                      `ifdef ZVT_ON
+                                                        res_vme2rvv_vld,
+                                                      `endif
+                                                        res_valid_lsu};
 
-    assign req_arb  = {req_ari,res_valid_lsu};
-    assign item_arb = {item_ari, res_lsu};
+    assign req_arb  = {req_ari, res_valid_pu2arb[`NUM_PU_NOPINGPONG-1:0]};
 
-    rvv_backend_arb 
-    u_arb(
-      .clk          (clk),
-      .rst_n        (rst_n),
-      .req          (req_arb),
-      .item         (item_arb),
-      .grant        (grant_arb),
-      .result_valid (res_valid_arb2rob),
-      .result       (res_arb2rob)
+    assign item_arb = {item_ari, res_pu2arb[`NUM_PU_NOPINGPONG-1:0]};
+
+    rvv_backend_arb u_arb(
+      .clk                (clk),
+      .rst_n              (rst_n),
+      .req                (req_arb),
+      .item               (item_arb),
+      .ff_tail_index      (ff_tail_index),
+      .grant              (grant_arb),
+      .result_valid       (res_valid_arb2rob),
+      .result             (res_arb2rob),
+      .res_ff_tail_index  (res_ff_tail_index)
     );
 
 `else
     assign res_valid_arb2rob = res_valid_pu2arb;
     assign res_arb2rob       = res_pu2arb;
+    assign res_ff_tail_index = {'0, ff_tail_index};
     assign res_ready_arb2pu  = '1;
 `endif
 
@@ -1065,6 +1233,7 @@ module rvv_backend
       // PU to ROB
         .wr_valid_pu2rob        (res_valid_arb2rob),
         .wr_pu2rob              (res_arb2rob),
+        .ff_tail_index          (res_ff_tail_index),
       // ROB to RT
         .rd_valid_rob2rt        (rd_valid_rob2rt),
         .rd_rob2rt              (rd_rob2rt),
@@ -1073,9 +1242,16 @@ module rvv_backend
       // ROB to DP
         .uop_rob2dp             (uop_rob2dp),
       // Trap
+      `ifdef ZVT_ON
+        .vme_lsuflush_vld       (vme_lsuflush_vld),
+        .vme_lsuflush_rdy       (vme_lsuflush_rdy),
+      `endif
         .trap_valid_rmp2rob     (trap_valid_rmp2rob),
         .trap_rob_entry_rmp2rob (trap_rob_entry_rmp2rob),
         .trap_ready_rob2rmp     (trap_ready_rob2rmp),
+      `ifndef PRECISE_RVVTRAP
+        .trap_valid_rvs2rvv     (trap_valid_rvs2rvv),
+      `endif
         .trap_ready_rvv2rvs     (trap_ready_rvv2rvs),
         .trap_flush_rvv         (trap_flush_rvv)
     );
@@ -1102,6 +1278,11 @@ module rvv_backend
         .rt2vxsat_write_valid   (wr_vxsat_valid),
         .rt2vxsat_write_data    (wr_vxsat),
         .vxsat2rt_write_ready   (wr_vxsat_ready),
+      `ifdef ZVT_ON
+        .zvtFpexpVld            (zvtFpexpVld),
+        .zvtFpexp               (zvtFpexp),
+        .zvtFpexpRdy            (zvtFpexpRdy),
+      `endif
       `ifdef ZVE32F_ON
       // update FCSR
         .rt2fcsr_write_valid    (rt2fcsr_write_valid),
@@ -1111,44 +1292,66 @@ module rvv_backend
       // write to update vcsr   
         .rt2vcsr_write_valid    (vcsr_valid),
         .rt2vcsr_write_data     (vector_csr),
-        .vcsr2rt_write_ready    (vcsr_ready)
+        .vcsr2rt_write_ready    (vcsr_ready),
+      // Retire information for RVVI.
+        .rvvrob2rt_valid        (rvvrob2rt_valid),
+        .rvvrob2rt_data         (rvvrob2rt_data)
+      `ifdef RVVI_ON
+        ,.vrf_data              (vrf_data)
+      `endif
     );
     
   `ifdef ZVE32F_ON
     // write back FRF.
-    generate
-      for(i=0; i<`NUM_RT_UOP; i++) begin: gen_rt_frf
-        assign async_frd_addr[i] = rt_rvs_rvv2rvs[i].rt_index;
-        assign async_frd_data[i] = rt_rvs_rvv2rvs[i].rt_data;
-      end
-    endgenerate
+    for(genvar i=0; i<`NUM_RT_UOP; i++) begin: gen_rt_frf
+    `ifdef TB_SUPPORT
+      assign async_frd_pc[i]      = rt_rvs_rvv2rvs[i].uop_pc;
+    `endif
+      assign async_frd_rob_tag[i] = rt_rvs_rvv2rvs[i].rob_tag;
+      assign async_frd_addr[i]    = rt_rvs_rvv2rvs[i].rt_index;
+      assign async_frd_data[i]    = rt_rvs_rvv2rvs[i].rt_data;
+    end
   `endif
 
   // VRF, Vector Register File
     rvv_backend_vrf #(
     ) u_vrf (
       // global signal
-        .clk             (clk),
-        .rst_n           (rst_n),
+        .clk              (clk),
+        .rst_n            (rst_n),
       // DP to VRF
-        .dp2vrf_rd_index (rd_index_dp2vrf),
+        .dp2vrf_rd_index  (rd_index_dp2vrf),
       // VRF to DP
-        .vrf2dp_rd_data  (rd_data_vrf2dp),
-        .vrf2dp_v0_data  (v0_mask_vrf2dp),
+        .vrf2dp_rd_data   (rd_data_vrf2dp),
+        .vrf2dp_v0_data   (v0_mask_vrf2dp),
       // PMT to VRF
         .pmt2vrf_rd_index (rd_index_pmt2vrf),
       // VRF to PMT
         .vrf2pmt_rd_data  (rd_data_vrf2pmt),
       // RT to VRF
-        .rt2vrf_wr_valid (wr_valid_rt2vrf),
-        .rt2vrf_wr_data  (wr_data_rt2vrf)
+      `ifdef RVVI_ON 
+        .vrf_data         (vrf_data),
+      `endif
+        .rt2vrf_wr_valid  (wr_valid_rt2vrf),
+        .rt2vrf_wr_data   (wr_data_rt2vrf)
     );
   
-  // retire information
-  assign rd_valid_rob2rt_o = rd_valid_rob2rt & rd_ready_rt2rob;
-  assign rd_rob2rt_o       = rd_rob2rt;
-
+  // Retire information:
+  // Decoder and RVV.ROB both need to retire instruction to RetirementBuffer for synthesis.
+  // Once the test is passed, delete TB_SUPPORT and else-block
+  `ifdef TB_SUPPORT
+    assign rd_valid_rob2rt_o = {de2rt_valid, rvvrob2rt_valid};
+    assign rd_rob2rt_o       = {de2rt_data, rvvrob2rt_data};
+  `else
+    assign rd_valid_rob2rt_o = rd_valid_rob2rt;
+    assign rd_rob2rt_o       = rd_rob2rt;
+  `endif
+  
   // rvv_backend IDLE 
-  assign rvv_idle = fifo_empty_cq2de&fifo_empty_lcq2de&uq_empty&rob_empty;
+  assign rvv_idle = fifo_empty_cq2de&fifo_empty_lcq2de&uq_empty&rob_empty
+                  `ifdef ZVT_ON
+                    &fifo_almost_empty_rs2zvt[0]&(!zvtBusy) 
+                  `endif
+                    ;
 
 endmodule

@@ -19,52 +19,60 @@ import chisel3.util._
 import common._
 
 class RetirementBufferIO(p: Parameters) extends Bundle {
-  val inst = Input(Vec(p.instructionLanes, Decoupled(new FetchInstruction(p))))
-  val targets = Input(Vec(p.instructionLanes, UInt(32.W)))
-  val jalrTargets = Input(Vec(p.instructionLanes, UInt(32.W)))
-  val jump = Input(Vec(p.instructionLanes, Bool()))
-  val branch = Input(Vec(p.instructionLanes, Bool()))
-  val storeComplete = Input(Valid(UInt(32.W)))
-  val writeAddrScalar = Input(Vec(p.instructionLanes, new RegfileWriteAddrIO))
-  val writeDataScalar = Input(Vec(p.instructionLanes + 2, Valid(new RegfileWriteDataIO)))
-  val writeAddrFloat = Option.when(p.enableFloat)(Input(new RegfileWriteAddrIO))
-  val writeDataFloat = Option.when(p.enableFloat)(Input(Vec(2, Valid(new RegfileWriteDataIO))))
-  val writeAddrVector = Option.when(p.enableRvv)(Input(Vec(p.instructionLanes, new RegfileWriteAddrIO)))
-  val writeDataVector = Option.when(p.enableRvv)(Input(Vec(p.instructionLanes, Valid(new VectorWriteDataIO(p)))))
-  val fault = Input(Valid(new FaultManagerOutput))
-  val nSpace = Output(UInt(32.W))
-  val nRetired = Output(UInt(log2Ceil(p.retirementBufferSize + 1).W))
-  val empty = Output(Bool())
+  val inst            = Input(Vec(p.instructionLanes, Decoupled(new FetchInstruction(p))))
+  val targets         = Input(Vec(p.instructionLanes, UInt(p.programCounterBits.W)))
+  val jalrTargets     = Input(Vec(p.instructionLanes, UInt(p.programCounterBits.W)))
+  val jump            = Input(Vec(p.instructionLanes, Bool()))
+  val branch          = Input(Vec(p.instructionLanes, Bool()))
+  val storeComplete   = Input(Valid(UInt(p.programCounterBits.W)))
+  val writeAddrScalar = Input(Vec(p.instructionLanes, new RegfileWriteAddrIO(p)))
+  val writeDataScalar = Input(Vec(p.instructionLanes + 2, Valid(new RegfileWriteDataIO(p))))
+  val writeAddrFloat  = Option.when(p.enableFloat)(Input(new RegfileWriteAddrIO(p)))
+  val writeDataFloat  = Option.when(p.enableFloat)(Input(Vec(2, Valid(new RegfileWriteDataIO(p)))))
+  val writeAddrVector =
+    Option.when(p.enableRvv)(Input(Vec(p.instructionLanes, new RegfileWriteAddrIO(p))))
+  val writeDataVector =
+    Option.when(p.enableRvv)(
+      Input(Vec(p.rvvRetireLanes, Valid(new VectorWriteDataIO(p))))
+    )
+  val enqPtr      = Output(UInt(log2Ceil(p.retirementBufferSize).W))
+  val fault       = Input(Valid(new FaultManagerOutput(p)))
+  val nSpace      = Output(UInt(log2Ceil(p.retirementBufferSize + 1).W))
+  val nRetired    = Output(UInt(log2Ceil(p.retirementLanes + 1).W))
+  val empty       = Output(Bool())
   val trapPending = Output(Bool())
-  val debug = Output(new RetirementBufferDebugIO(p))
+  val trapRetired = Output(Bool())
+  val isVector    = Option.when(p.enableRvv)(Input(Vec(p.instructionLanes, Bool())))
+  val clearVstart = Option.when(p.enableRvv)(Output(Bool()))
+  val debug       = Option.when(p.shouldExposeDebugPorts)(Output(new RetirementBufferDebugIO(p)))
 }
 
-/**
- * The Retirement Buffer manages the lifecycle of instructions from dispatch to retirement.
- *
- * Instruction Lifecycle:
- * - Dispatched: The instruction is enqueued into the buffer upon dispatch.
- * - Completed: All side effects (register writes, store completions, or faults) are committed
- *   to the architectural state.
- * - Retired: The final state. Instructions are dequeued from the buffer in-order when they
- *   and all preceding instructions are completed.
- */
+/** The Retirement Buffer manages the lifecycle of instructions from dispatch to retirement.
+  *
+  * Instruction Lifecycle:
+  *   - Dispatched: The instruction is enqueued into the buffer upon dispatch.
+  *   - Completed: All side effects (register writes, store completions, or faults) are committed to
+  *     the architectural state.
+  *   - Retired: The final state. Instructions are dequeued from the buffer in-order when they and
+  *     all preceding instructions are completed.
+  */
 class RetirementBuffer(p: Parameters, mini: Boolean = false) extends Module {
-  val io = IO(new RetirementBufferIO(p))
-  val idxWidth = p.retirementBufferIdxWidth
+  val io            = IO(new RetirementBufferIO(p))
+  val idxWidth      = p.retirementBufferIdxWidth
   val noWriteRegIdx = ~0.U(idxWidth.W)
-  val storeRegIdx = (noWriteRegIdx - 1.U)
+  val storeRegIdx   = (noWriteRegIdx - 1.U)
   class Instruction extends Bundle {
-    val addr = UInt(32.W) // Program counter address
-    val inst = if (mini) UInt(0.W) else UInt(32.W) // Instruction bits
-    val idx = UInt(idxWidth.W) // Register Index
-    val trap = Bool() // Instruction causing a trap to occur.
+    val addr = UInt(p.programCounterBits.W)                       // Program counter address
+    val inst = if (mini) UInt(0.W) else UInt(p.instructionBits.W) // Instruction bits
+    val idx  = UInt(idxWidth.W)                                   // Register Index
+    val trap          = Bool() // Instruction causing a trap to occur.
     val isControlFlow = Bool() // True if instruction is a jump or branch.
-    val isBranch = Bool()
-    val isVector = Bool()
+    val isBranch      = Bool()
+    val isVector      = Bool()
+    val resetsVstart  = Bool()
     // Target storage removed in favor of linkOk check for area optimization
-    val linkOk = Bool()
-    val isEcall = Bool()
+    val linkOk   = Bool()
+    val isEcall  = Bool()
     val isMpause = Bool()
   }
 
@@ -72,103 +80,173 @@ class RetirementBuffer(p: Parameters, mini: Boolean = false) extends Module {
 
   val bufferSize = p.retirementBufferSize
   assert(bufferSize >= p.instructionLanes)
-  assert(bufferSize >= io.writeDataScalar.length)
+  assert(bufferSize >= p.retirementLanes)
+  assert(p.retirementLanes >= io.writeDataScalar.length)
   // Construct a circular buffer of `bufferSize`, that can enqueue and dequeue `bufferSize` elements
   // per cycle. This will be used to store information about dispatched instructions.
-  val instBuffer = Module(new CircularBufferMulti(new Instruction,
-                                              /* needs to be at least writeDataScalar count */ bufferSize,
-                                              /* chosen sort-of-arbitrarily */ bufferSize))
+  val instBuffer = Module(
+    new CircularBufferMulti(
+      new Instruction,
+      /* needs to be at least writeDataScalar count */ bufferSize,
+      /* chosen sort-of-arbitrarily */ bufferSize
+    )
+  )
   io.empty := instBuffer.io.nEnqueued === 0.U
   // Check that we see no instructions fire after the first non-fire.
-  val instFires = io.inst.map(_.fire)
+  val instFires  = io.inst.map(_.fire)
   val seenFalseV = (instFires.scanLeft(false.B) { (acc, curr) => acc || !curr }).drop(1)
-  assert(!(seenFalseV.zip(instFires).map({ case (seenFalse, fire) => seenFalse && fire }).reduce(_|_)))
+  assert(
+    !(seenFalseV.zip(instFires).map({ case (seenFalse, fire) => seenFalse && fire }).reduce(_ | _))
+  )
 
   val decodeFaultValid = (io.fault.valid && io.fault.bits.decode)
   // Valid fault, no fire, also not a load/store: those faults should be handled purely in the update stage
-  val noFire0Fault = (io.fault.valid && !io.inst(0).fire && (io.fault.bits.mcause =/= 7.U) && (io.fault.bits.mcause =/= 5.U))
+  val noFire0Fault = (io.fault.valid && !io
+    .inst(0)
+    .fire && (io.fault.bits.mcause =/= 7.U) && (io.fault.bits.mcause =/= 5.U))
   val faultPc = io.fault.bits.mepc
+
+  // Registered copy of the fault for the retirement scan. The same-cycle
+  // io.fault (combinational from dispatch fires/faults) may only be used to
+  // enqueue: if the scan retired a trap from it, trapRetired would depend
+  // combinationally on dispatch, closing a loop through the RVV flush, the
+  // command-queue credit, and dispatch ready. The enqueued entry carries the
+  // trap flag, so retiring it one cycle later loses nothing, and the BRU
+  // fault interlock stalls dispatch during that cycle.
+  val faultRetire        = Pipe(io.fault)
+  val noFire0FaultRetire = RegNext(noFire0Fault, false.B)
 
   // Mini-mode optimization state: Track the expected PC of the next instruction across dispatch cycles.
   // These are used to verify control flow continuity (linkOk) for the first instruction of a dispatch group.
   // If the fetcher sends an instruction that doesn't match the expected target (e.g. due to mis-prediction
   // in the fetcher), linkOk will be false, eventually triggering a trap.
-  val regLastTarget = RegInit(0.U(32.W))
-  val regLastAddr = RegInit(0.U(32.W))
+  val regLastTarget   = RegInit(0.U(p.programCounterBits.W))
+  val regLastAddr     = RegInit(0.U(p.programCounterBits.W))
   val regLastIsBranch = RegInit(false.B)
+  val regAfterFlush   = RegInit(true.B)
 
   // Create Instruction wires out of io.inst + io.writeAddrScalar, and align.
   def dispatch(
-      finst: FetchInstruction,
-      scalarAddr: RegfileWriteAddrIO,
-      floatAddr: Option[RegfileWriteAddrIO],
-      vectorAddr: Option[RegfileWriteAddrIO],
-      isJump: Bool,
-      isBranch: Bool,
-      linkOk: Bool,
-      isFault: Bool): Instruction = {
+    finst: FetchInstruction,
+    scalarAddr: RegfileWriteAddrIO,
+    floatAddr: Option[RegfileWriteAddrIO],
+    vectorAddr: Option[RegfileWriteAddrIO],
+    resetsVstart: Bool,
+    isJump: Bool,
+    isBranch: Bool,
+    linkOk: Bool,
+    isFault: Bool
+  ): Instruction = {
     val floatValid = floatAddr.map(_.valid).getOrElse(false.B)
-    val fAddr = floatAddr.map(_.addr).getOrElse(0.U)
+    val fAddr      = floatAddr.map(_.addr).getOrElse(0.U)
 
     val sValid = scalarAddr.valid
-    val sAddr = scalarAddr.addr
+    val sAddr  = scalarAddr.addr
 
     val vectorValid = vectorAddr.map(_.valid).getOrElse(false.B)
-    val vAddr = vectorAddr.map(_.addr).getOrElse(0.U)
+    val vAddr       = vectorAddr.map(_.addr).getOrElse(0.U)
 
     // Store detection per RISC-V spec section 7.3 Table 11
     // Scalar store: opcode 0x23
-    val scalarStore = (finst.inst(6,0) === "b0100011".U)
-    val width = finst.inst(14,12)
+    val scalarStore = (finst.inst(6, 0) === "b0100011".U)
+    val width       = finst.inst(14, 12)
     // Float store: opcode 0x27 with width ∈ {001, 010, 011, 100}
     // These are 16b, 32b, 64b, 128b FP stores
-    val floatStore = (finst.inst(6,0) === "b0100111".U) &&
-                     (width === "b001".U || width === "b010".U ||
-                      width === "b011".U || width === "b100".U)
+    val floatStore = if (p.enableFloat) {
+      (finst.inst(6, 0) === "b0100111".U) &&
+      (width === "b001".U || width === "b010".U ||
+        width === "b011".U || width === "b100".U)
+    } else {
+      false.B
+    }
     // Vector store: opcode 0x27 with width ∈ {000, 101, 110, 111}
     // These are 8b, 16b, 32b, 64b element vector stores
-    val vectorStore = (finst.inst(6,0) === "b0100111".U) &&
-                      (width === "b000".U || width === "b101".U ||
-                       width === "b110".U || width === "b111".U)
+    val vectorStore = if (p.enableRvv) {
+      (finst.inst(6, 0) === "b0100111".U) &&
+      (width === "b000".U || width === "b101".U ||
+        width === "b110".U || width === "b111".U)
+    } else {
+      false.B
+    }
     val store = scalarStore || floatStore || vectorStore
 
     val instr = Wire(new Instruction)
     instr.addr := finst.addr
-    instr.inst := finst.inst
-    instr.idx := MuxCase(noWriteRegIdx, Seq(
-      floatValid -> (fAddr +& p.floatRegfileBaseAddr.U),
-      (vectorValid) -> (vAddr +& p.rvvRegfileBaseAddr.U),
-      (sValid && sAddr =/= 0.U) -> sAddr,
-      store -> storeRegIdx,
-    ))
-    instr.trap := isFault
+    if (mini) {
+      instr.inst := 0.U
+    } else {
+      instr.inst := finst.inst
+    }
+    instr.idx := MuxCase(
+      noWriteRegIdx,
+      Seq(
+        floatValid                -> (fAddr +& p.floatRegfileBaseAddr.U),
+        (vectorValid)             -> (vAddr +& p.rvvRegfileBaseAddr.U),
+        (sValid && sAddr =/= 0.U) -> sAddr,
+        store                     -> storeRegIdx
+      )
+    )
+    instr.trap          := isFault
     instr.isControlFlow := isJump || isBranch
-    instr.isBranch := isBranch
-    instr.isVector := vectorValid || vectorStore
-    instr.linkOk := linkOk
-    instr.isEcall := (finst.inst === 0x73.U)
-    instr.isMpause := (finst.inst === 0x08000073.U)
+    instr.isBranch      := isBranch
+    instr.isVector      := vectorValid || vectorStore
+    instr.resetsVstart  := resetsVstart
+    instr.linkOk        := linkOk
+    instr.isEcall       := (finst.inst === 0x73.U)
+    instr.isMpause      := (finst.inst === 0x08000073.U)
     instr
   }
 
   def fault(
-      finst: FetchInstruction,
-      scalarAddr: RegfileWriteAddrIO,
-      floatAddr: Option[RegfileWriteAddrIO],
-      vectorAddr: Option[RegfileWriteAddrIO],
-      isJump: Bool,
-      isBranch: Bool): Instruction = {
+    finst: FetchInstruction,
+    scalarAddr: RegfileWriteAddrIO,
+    floatAddr: Option[RegfileWriteAddrIO],
+    vectorAddr: Option[RegfileWriteAddrIO],
+    resetsVstart: Bool,
+    isJump: Bool,
+    isBranch: Bool
+  ): Instruction = {
     // A faulting instruction still needs properties like isControlFlow and idx
     // to correctly handle side effects (like JAL return addresses) and debug reporting.
-    val instr = dispatch(finst, scalarAddr, floatAddr, vectorAddr, isJump, isBranch,
-                         linkOk = true.B, isFault = true.B)
+    val instr = dispatch(
+      finst,
+      scalarAddr,
+      floatAddr,
+      vectorAddr,
+      resetsVstart,
+      isJump,
+      isBranch,
+      linkOk = true.B,
+      isFault = true.B
+    )
     instr.addr := io.fault.bits.mepc
     // mtval only contains instruction bits for illegal instruction faults (mcause == 2).
     // For other faults (like misaligned address), it contains addresses.
-    instr.inst := Mux(!mini.B && io.fault.bits.mcause === 2.U, io.fault.bits.mtval, finst.inst)
+    if (mini) {
+      instr.inst := 0.U
+    } else {
+      instr.inst := Mux(io.fault.bits.mcause === 2.U, io.fault.bits.mtval, finst.inst)
+    }
     // Re-calculate linkOk for the fault PC against the last retired instruction's target.
     instr.linkOk := (instr.addr === regLastTarget) || (regLastIsBranch && instr.addr === regLastAddr + 4.U)
     instr
+  }
+
+  def calculateTarget(
+    inst: UInt,
+    addr: UInt,
+    isBranch: Bool,
+    jalrTarget: UInt,
+    target: UInt
+  ): UInt = {
+    val isJalr            = (inst(6, 0) === "b1100111".U)
+    val isJal             = (inst(6, 0) === "b1101111".U)
+    val jalrTargetAligned = Cat(jalrTarget(p.programCounterBits - 1, 1), 0.U(1.W))
+    Mux(
+      isJalr,
+      jalrTargetAligned,
+      Mux(isJal || isBranch, target, addr + 4.U)
+    )
   }
 
   val insts = (0 until p.instructionLanes).map(i => {
@@ -176,37 +254,69 @@ class RetirementBuffer(p: Parameters, mini: Boolean = false) extends Module {
     val isNoFireFault = (i == 0).B && noFire0Fault
 
     val linkOk = if (i == 0) {
-        (io.inst(0).bits.addr === regLastTarget) || (regLastIsBranch && io.inst(0).bits.addr === regLastAddr + 4.U)
+      regAfterFlush || (io
+        .inst(0)
+        .bits
+        .addr === regLastTarget) || (regLastIsBranch && io.inst(0).bits.addr === regLastAddr + 4.U)
     } else {
-        val prevIsJalr = (io.inst(i-1).bits.inst(6,0) === "b1100111".U)
-        val prevTarget = Mux(prevIsJalr, io.jalrTargets(i-1), io.targets(i-1))
-        val prevIsBranch = io.branch(i-1)
-        (io.inst(i).bits.addr === prevTarget) || (prevIsBranch && io.inst(i).bits.addr === io.inst(i-1).bits.addr + 4.U)
+      val prevTarget = calculateTarget(
+        io.inst(i - 1).bits.inst,
+        io.inst(i - 1).bits.addr,
+        io.branch(i - 1),
+        io.jalrTargets(i - 1),
+        io.targets(i - 1)
+      )
+      (io.inst(i).bits.addr === prevTarget) || (io.branch(i - 1) && io
+        .inst(i)
+        .bits
+        .addr === io.inst(i - 1).bits.addr + 4.U)
     }
 
     val fAddr = io.writeAddrFloat.filter(_ => i == 0)
     val vAddr = io.writeAddrVector.map(_(i))
-    Mux(isNoFireFault,
-        fault(io.inst(i).bits, io.writeAddrScalar(i), fAddr, vAddr, io.jump(i), io.branch(i)),
-        dispatch(io.inst(i).bits, io.writeAddrScalar(i), fAddr, vAddr, io.jump(i), io.branch(i), linkOk, isDecodeFault))
+    val isVec = io.isVector.map(_(i)).getOrElse(false.B)
+    Mux(
+      isNoFireFault,
+      fault(io.inst(i).bits, io.writeAddrScalar(i), fAddr, vAddr, isVec, io.jump(i), io.branch(i)),
+      dispatch(
+        io.inst(i).bits,
+        io.writeAddrScalar(i),
+        fAddr,
+        vAddr,
+        isVec,
+        io.jump(i),
+        io.branch(i),
+        linkOk,
+        isDecodeFault
+      )
+    )
   })
 
   // Update regLast state based on the last fired instruction
-  val hasFire = instFires.reduce(_|_)
+  val hasFire     = instFires.reduce(_ | _)
   val targetsList = (0 until p.instructionLanes).map(i => {
-       val isJalr = (io.inst(i).bits.inst(6,0) === "b1100111".U)
-       Mux(isJalr, io.jalrTargets(i), io.targets(i))
+    calculateTarget(
+      io.inst(i).bits.inst,
+      io.inst(i).bits.addr,
+      io.branch(i),
+      io.jalrTargets(i),
+      io.targets(i)
+    )
   })
-  val addrList = io.inst.map(_.bits.addr)
+  val addrList   = io.inst.map(_.bits.addr)
   val branchList = io.branch
 
   regLastTarget := Mux(hasFire, PriorityMux(instFires.reverse, targetsList.reverse), regLastTarget)
-  regLastAddr := Mux(hasFire, PriorityMux(instFires.reverse, addrList.reverse), regLastAddr)
-  regLastIsBranch := Mux(hasFire, PriorityMux(instFires.reverse, branchList.reverse), regLastIsBranch)
+  regLastAddr   := Mux(hasFire, PriorityMux(instFires.reverse, addrList.reverse), regLastAddr)
+  regLastIsBranch := Mux(
+    hasFire,
+    PriorityMux(instFires.reverse, branchList.reverse),
+    regLastIsBranch
+  )
 
   val instsWithWriteFired = PopCount(io.inst.map(_.fire))
   instBuffer.io.enqValid := instsWithWriteFired +& (decodeFaultValid || noFire0Fault)
-  io.nSpace := instBuffer.io.nSpace
+  io.nSpace              := instBuffer.io.nSpace
 
   for (i <- 0 until p.instructionLanes) {
     instBuffer.io.enqData(i) := insts(i)
@@ -217,23 +327,24 @@ class RetirementBuffer(p: Parameters, mini: Boolean = false) extends Module {
 
   class InstructionUpdate extends Bundle {
     val result = if (mini) UInt(0.W) else UInt(dataWidth.W)
-    val trap = Bool()
+    val trap   = Bool()
     val cfDone = Bool()
   }
 
   class VectorWrite extends Bundle {
     val data = UInt(p.rvvVlen.W)
-    val idx = UInt(5.W)
+    val idx  = UInt(log2Ceil(p.rvvRegCount).W)
   }
 
   // Maintain a re-order buffer of instruction completion result.
   // The order and alignment of these buffers should correspond to the
   // output of `instBuffer`.
-  val dataWidth = if (mini) 0 else (if (p.enableRvv) p.lsuDataBits else 32)
+  val dataWidth    = if (mini) 0 else (if (p.enableRvv) p.lsuDataBits else 32)
   val resultBuffer = RegInit(VecInit(Seq.fill(bufferSize)(MakeInvalid(new InstructionUpdate))))
 
   val accEnqPtr = RegInit(0.U(log2Ceil(bufferSize).W))
   val accDeqPtr = RegInit(0.U(log2Ceil(bufferSize).W))
+  io.enqPtr := accEnqPtr
   val vectorWriteAccumulator = Option.when(!mini && p.enableRvv)(
     RegInit(VecInit.fill(bufferSize)(VecInit.fill(8)(0.U.asTypeOf(Valid(new VectorWrite)))))
   )
@@ -245,8 +356,8 @@ class RetirementBuffer(p: Parameters, mini: Boolean = false) extends Module {
     Wire(Vec(bufferSize, Vec(8, Valid(new VectorWrite))))
   )
   if (!mini && p.enableRvv) {
-      vectorAccumulatorNext.get := vectorWriteAccumulator.get
-      debugVectorWrites.get := vectorWriteAccumulator.get
+    vectorAccumulatorNext.get := vectorWriteAccumulator.get
+    debugVectorWrites.get     := vectorWriteAccumulator.get
   }
 
   // Compute update based on register writeback.
@@ -257,85 +368,124 @@ class RetirementBuffer(p: Parameters, mini: Boolean = false) extends Module {
     val bufferEntry = instBuffer.io.dataOut(i)
     // Check if this entry is an operation that doesn't require a register write, but is not a store.
     val nonWritingInstr = bufferEntry.idx === noWriteRegIdx
-    val storeInstr = bufferEntry.idx === storeRegIdx
+    val storeInstr      = bufferEntry.idx === storeRegIdx
 
     // Check which incoming (scalar,float) write port matches this entry's needed address.
-    val scalarWriteIdxMap = io.writeDataScalar.map(
-        x => x.valid && (x.bits.addr === bufferEntry.idx))
-    val floatWriteIdxMap = io.writeDataFloat.map(y => y.map(
-        x => x.valid && ((x.bits.addr +& p.floatRegfileBaseAddr.U) ===
-            bufferEntry.idx))).getOrElse(Seq(false.B))
-    val vectorWriteIdxMap = io.writeDataVector.map(y => y.map(
-        x => x.valid && (
-            (bufferEntry.isVector && !storeInstr && (x.bits.uop_pc === bufferEntry.addr)) ||
-            (!bufferEntry.isVector && ((x.bits.addr +& p.rvvRegfileBaseAddr.U) === bufferEntry.idx))
+    val scalarWriteIdxMap =
+      io.writeDataScalar.map(x => x.valid && (x.bits.addr === bufferEntry.idx))
+    val floatWriteIdxMap = io.writeDataFloat
+      .map(y =>
+        y.map(x =>
+          x.valid && ((x.bits.addr +& p.floatRegfileBaseAddr.U) ===
+            bufferEntry.idx)
         )
-    )).getOrElse(Seq(false.B))
-    // Check if this entry is the faulting instruction
-    val faultingInstr = io.fault.valid && (bufferEntry.addr === faultPc)
+      )
+      .getOrElse(Seq(false.B))
+    val tagWidth = log2Ceil(bufferSize)
+    val pIdx     = if (bufferSize > 1) (accDeqPtr +& i.U)(tagWidth - 1, 0) else 0.U
+
+    val vectorWriteIdxMap = io.writeDataVector
+      .map(y =>
+        y.map(x =>
+          x.valid && (
+            (bufferEntry.isVector && !storeInstr && (x.bits.rob_tag === pIdx)) ||
+              (!bufferEntry.isVector && ((x.bits.addr +& p.rvvRegfileBaseAddr.U) === bufferEntry.idx))
+          )
+        )
+      )
+      .getOrElse(Seq(false.B))
+    // Check if this entry is the faulting instruction. Matched against the
+    // registered fault so the scan has no same-cycle dependence on dispatch.
+    val isRvvFault =
+      if (p.enableRvv) faultRetire.valid && faultRetire.bits.is_rvv.getOrElse(false.B) else false.B
+    val rvvTagMatch =
+      if (p.enableRvv) (faultRetire.bits.rob_tag.getOrElse(0.U) === pIdx) else false.B
+    val faultingInstr =
+      faultRetire.valid && Mux(isRvvFault, rvvTagMatch, bufferEntry.addr === faultRetire.bits.mepc)
     // The entry is active if it's validly enqueued.
     val validBufferEntry = (i.U < instBuffer.io.nEnqueued)
 
     // Find the index of the first write port that provides the needed data.
     val scalarWriteIdx = PriorityEncoder(scalarWriteIdxMap)
-    val floatWriteIdx = PriorityEncoder(floatWriteIdxMap)
+    val floatWriteIdx  = PriorityEncoder(floatWriteIdxMap)
     val vectorWriteIdx = PriorityEncoder(vectorWriteIdxMap)
 
-    val vectorReady = io.writeDataVector.map(y => y.zip(vectorWriteIdxMap).map({ case (port, matchBool) =>
-        matchBool && port.bits.last_uop_valid
-    }).reduce(_|_)).getOrElse(false.B)
+    val vectorReady = io.writeDataVector
+      .map(y =>
+        y.zip(vectorWriteIdxMap)
+          .map({ case (port, matchBool) =>
+            matchBool && port.bits.last_uop_valid
+          })
+          .reduce(_ | _)
+      )
+      .getOrElse(false.B)
 
     if (!mini && p.enableRvv) {
-       val pIdx = accDeqPtr + i.U
+      val nextEntry = Wire(Vec(8, Valid(new VectorWrite)))
 
-       val nextEntry = Wire(Vec(8, Valid(new VectorWrite)))
+      val portMatches = Wire(Vec(p.rvvRetireLanes, Bool()))
+      val portTargets = Wire(Vec(p.rvvRetireLanes, UInt(3.W)))
 
-       val portMatches = Wire(Vec(p.instructionLanes, Bool()))
-       val portTargets = Wire(Vec(p.instructionLanes, UInt(3.W)))
+      for (j <- 0 until p.rvvRetireLanes) {
+        val port = io.writeDataVector.get(j)
+        portMatches(j) := vectorWriteIdxMap(j)
+        val absAddr = port.bits.addr +& p.rvvRegfileBaseAddr.U
+        val offset  = absAddr - bufferEntry.idx
+        portTargets(j) := offset(2, 0)
+      }
 
-       for (j <- 0 until p.instructionLanes) {
-           val port = io.writeDataVector.get(j)
-           portMatches(j) := vectorWriteIdxMap(j)
-           val absAddr = port.bits.addr +& p.rvvRegfileBaseAddr.U
-           val offset = absAddr - bufferEntry.idx
-           portTargets(j) := offset(2,0)
-       }
+      for (k <- 0 until 8) {
+        val hits  = Wire(Vec(p.rvvRetireLanes, Bool()))
+        val datas = Wire(Vec(p.rvvRetireLanes, UInt(p.rvvVlen.W)))
+        val idxs  = Wire(Vec(p.rvvRetireLanes, UInt(5.W)))
 
-       for (k <- 0 until 8) {
-           val hits = Wire(Vec(p.instructionLanes, Bool()))
-           val datas = Wire(Vec(p.instructionLanes, UInt(p.rvvVlen.W)))
-           val idxs = Wire(Vec(p.instructionLanes, UInt(5.W)))
+        for (j <- 0 until p.rvvRetireLanes) {
+          val port = io.writeDataVector.get(j)
+          hits(j)  := portMatches(j) && (portTargets(j) === k.U)
+          datas(j) := port.bits.data.getOrElse(0.U)
+          idxs(j)  := port.bits.addr
+        }
 
-           for (j <- 0 until p.instructionLanes) {
-               val port = io.writeDataVector.get(j)
-               hits(j) := portMatches(j) && (portTargets(j) === k.U)
-               datas(j) := port.bits.data
-               idxs(j) := port.bits.addr
-           }
-
-           val anyHit = hits.asUInt.orR
-           nextEntry(k).valid := Mux(anyHit, true.B, vectorWriteAccumulator.get(pIdx)(k).valid)
-           nextEntry(k).bits.data := Mux(anyHit, PriorityMux(hits, datas), vectorWriteAccumulator.get(pIdx)(k).bits.data)
-           nextEntry(k).bits.idx := Mux(anyHit, PriorityMux(hits, idxs), vectorWriteAccumulator.get(pIdx)(k).bits.idx)
-       }
-       vectorAccumulatorNext.get(pIdx) := Mux(validBufferEntry, nextEntry, vectorWriteAccumulator.get(pIdx))
-       debugVectorWrites.get(pIdx) := Mux(validBufferEntry, nextEntry, vectorWriteAccumulator.get(pIdx))
+        val anyHit = hits.asUInt.orR
+        nextEntry(k).valid     := Mux(anyHit, true.B, vectorWriteAccumulator.get(pIdx)(k).valid)
+        nextEntry(k).bits.data := Mux(
+          anyHit,
+          PriorityMux(hits, datas),
+          vectorWriteAccumulator.get(pIdx)(k).bits.data
+        )
+        nextEntry(k).bits.idx := Mux(
+          anyHit,
+          PriorityMux(hits, idxs),
+          vectorWriteAccumulator.get(pIdx)(k).bits.idx
+        )
+      }
+      vectorAccumulatorNext
+        .get(pIdx) := Mux(validBufferEntry, nextEntry, vectorWriteAccumulator.get(pIdx))
+      debugVectorWrites
+        .get(pIdx) := Mux(validBufferEntry, nextEntry, vectorWriteAccumulator.get(pIdx))
     }
 
     // If the entry is active and its data dependency is met (or it has no dependency)...
     // Special care here for vector, as multiple instructions are allowed to be dispatched for the same destination register.
     // This differs from how the scalar/float scoreboards restrict dispatch.
-    val dataReady = (scalarWriteIdxMap.reduce(_|_) || floatWriteIdxMap.reduce(_|_) || vectorReady || nonWritingInstr || (storeInstr && storeComplete.valid && storeComplete.bits === bufferEntry.addr))
+    val dataReady = (scalarWriteIdxMap.reduce(_ | _) || floatWriteIdxMap.reduce(
+      _ | _
+    ) || vectorReady || nonWritingInstr || (storeInstr && storeComplete.valid && storeComplete.bits === bufferEntry.addr))
     val isControlFlow = bufferEntry.isControlFlow
-    val isBranch = bufferEntry.isBranch
+    val isBranch      = bufferEntry.isBranch
     // For the last entry in the buffer, we can't see the next instruction yet (it hasn't been enqueued or wrapped visibly).
     // So we treat nextValid as false.
     val nextValid = if (i < bufferSize - 1) ((i.U +& 1.U) < instBuffer.io.nEnqueued) else false.B
-    val nextAddr = if (i < bufferSize - 1) instBuffer.io.dataOut(i + 1).addr else 0.U
-    val nextAddrValid = nextValid || noFire0Fault || io.inst(0).valid
+    val nextAddr  = if (i < bufferSize - 1) instBuffer.io.dataOut(i + 1).addr else 0.U
+    // No same-cycle fault bypass here: a no-fire fault is enqueued this cycle
+    // and the scan sees it as the next buffer entry from the following cycle,
+    // keeping trapRetired free of combinational paths from dispatch.
+    val nextAddrValid = nextValid || io.inst(0).valid
 
-    val lane0LinkOk = (io.inst(0).bits.addr === regLastTarget) || (regLastIsBranch && io.inst(0).bits.addr === regLastAddr + 4.U)
-    val faultLinkOk = (io.fault.bits.mepc === regLastTarget) || (regLastIsBranch && io.fault.bits.mepc === regLastAddr + 4.U)
+    val lane0LinkOk = regAfterFlush || (io
+      .inst(0)
+      .bits
+      .addr === regLastTarget) || (regLastIsBranch && io.inst(0).bits.addr === regLastAddr + 4.U)
     val fallthrough = bufferEntry.addr + 4.U
 
     // Check next instruction's linkOk bit to verify control flow continuity.
@@ -343,16 +493,20 @@ class RetirementBuffer(p: Parameters, mini: Boolean = false) extends Module {
     // Note: We use a Scala conditional to prevent generating hardware for out-of-bounds access.
     val nextLinkOk = if (i < bufferSize - 1) instBuffer.io.dataOut(i + 1).linkOk else true.B
 
-    val targetMatch = MuxCase(true.B, Seq(
+    val targetMatch = MuxCase(
+      true.B,
+      Seq(
         (nextValid && (i.U < (bufferSize - 1).U)) -> nextLinkOk,
-        noFire0Fault -> faultLinkOk,
-        io.inst(0).valid -> lane0LinkOk
-    ))
-    val fallthroughMatch = (MuxCase(nextAddr, Seq(
-                          nextValid -> nextAddr,
-                          noFire0Fault -> io.fault.bits.mepc,
-                          io.inst(0).valid -> io.inst(0).bits.addr
-                      )) === fallthrough)
+        io.inst(0).valid                          -> lane0LinkOk
+      )
+    )
+    val fallthroughMatch = (MuxCase(
+      nextAddr,
+      Seq(
+        nextValid        -> nextAddr,
+        io.inst(0).valid -> io.inst(0).bits.addr
+      )
+    ) === fallthrough)
 
     val cfMatch = nextAddrValid && (targetMatch || (isBranch && fallthroughMatch))
     // CF instructions wait for the next instruction to be valid.
@@ -363,93 +517,181 @@ class RetirementBuffer(p: Parameters, mini: Boolean = false) extends Module {
     // We update valid (Data Done) if previously done, or if new data arrives.
     // We update cfDone if previously done, or if new CF check passes.
     val prevDataDone = resultBuffer(i).valid
-    val prevCfDone = resultBuffer(i).valid && resultBuffer(i).bits.cfDone
+    val prevCfDone   = resultBuffer(i).valid && resultBuffer(i).bits.cfDone
 
     // Only allow new data/cf updates if the entry is actually valid in instBuffer
     val newCfDone = validBufferEntry && cfReady
-    val isMpause = bufferEntry.isMpause
-    val currentTrap = resultBuffer(i).bits.trap || faultingInstr || (validBufferEntry && bufferEntry.trap) || (validBufferEntry && isControlFlow && newCfDone && (!cfMatch || noFire0Fault) && !isMpause)
+    val isMpause  = bufferEntry.isMpause
+    // A no-fire fault is attributed as a trap on the control-flow instruction
+    // that preceded it (its retirement then flushes the enqueued fault entry,
+    // keeping it out of the retire stream). The registered flag preserves that
+    // attribution one cycle later, when the fault entry has entered the buffer
+    // and provides nextValid/nextLinkOk.
+    val currentTrap = resultBuffer(
+      i
+    ).bits.trap || faultingInstr || (validBufferEntry && bufferEntry.trap) || (validBufferEntry && isControlFlow && newCfDone && (!cfMatch || noFire0FaultRetire) && !isMpause)
 
-    val newDataDone = validBufferEntry && !prevDataDone && (dataReady || currentTrap)
+    val trapReady =
+      bufferEntry.trap || (isControlFlow && newCfDone) || (faultingInstr && (!bufferEntry.isVector || isRvvFault))
+    val newDataDone = validBufferEntry && !prevDataDone && (dataReady || trapReady)
 
     val currentDataDone = prevDataDone || newDataDone
-    val currentCfDone = prevCfDone || newCfDone
+    val currentCfDone   = prevCfDone || newCfDone
 
     // If updated, mark this buffer entry as complete for the next cycle.
-    resultUpdate(i).valid := currentDataDone
+    resultUpdate(i).valid       := currentDataDone
     resultUpdate(i).bits.cfDone := currentCfDone
     resultUpdate(i).bits.result := 0.U
-    resultUpdate(i).bits.trap := currentTrap
+    resultUpdate(i).bits.trap   := currentTrap
 
     if (!mini) {
       // Select the actual data from the winning write port.
       val writeDataScalar = io.writeDataScalar(scalarWriteIdx).bits.data
-      val writeDataFloat = io.writeDataFloat.map(x => x(floatWriteIdx).bits.data).getOrElse(0.U)
-      val writeDataVector = io.writeDataVector.map(x => x(vectorWriteIdx).bits.data).getOrElse(0.U)
+      val writeDataFloat  = io.writeDataFloat.map(x => x(floatWriteIdx).bits.data).getOrElse(0.U)
+      val writeDataVector =
+        io.writeDataVector.map(x => x(vectorWriteIdx).bits.data.getOrElse(0.U)).getOrElse(0.U)
 
       // Select the correct write-back data to store, if updated (FP has priority).
-      val sdata = if (p.enableRvv) Cat(0.U((p.lsuDataBits - 32).W), writeDataScalar) else writeDataScalar
-      val fdata = if (p.enableRvv) Cat(0.U((p.lsuDataBits - 32).W), writeDataFloat) else writeDataFloat
+      val sdata =
+        if (p.enableRvv) Cat(0.U((p.lsuDataBits - 32).W), writeDataScalar) else writeDataScalar
+      val fdata =
+        if (p.enableRvv) Cat(0.U((p.lsuDataBits - 32).W), writeDataFloat) else writeDataFloat
 
       // If we are trapping, we shouldn't be writing back.
       // This masks the writeback data in the trace.
-      val result = Mux(newDataDone, MuxCase(0.U, Seq(
-        floatWriteIdxMap.reduce(_|_) -> fdata,
-        vectorWriteIdxMap.reduce(_|_) -> writeDataVector,
-        scalarWriteIdxMap.reduce(_|_) -> sdata,
-      )), resultBuffer(i).bits.result)
+      val result = Mux(
+        newDataDone,
+        MuxCase(
+          0.U,
+          Seq(
+            floatWriteIdxMap.reduce(_ | _)  -> fdata,
+            vectorWriteIdxMap.reduce(_ | _) -> writeDataVector,
+            scalarWriteIdxMap.reduce(_ | _) -> sdata
+          )
+        ),
+        resultBuffer(i).bits.result
+      )
 
-      val allowWritebackTrap = validBufferEntry && isControlFlow && newCfDone && noFire0Fault
+      val allowWritebackTrap = validBufferEntry && isControlFlow && newCfDone && noFire0FaultRetire
       resultUpdate(i).bits.result := Mux(currentTrap && !allowWritebackTrap, 0.U, result)
     }
   }
 
-  val hasTrap = resultUpdate.map(x => x.valid && x.bits.trap).reduce(_||_)
-  val trapDetected = VecInit(resultUpdate.map(x => x.valid && x.bits.trap))
-  val firstTrapIdx = PriorityEncoder(trapDetected)
-  val countValid = Cto(VecInit(resultUpdate.map(x => x.valid && x.bits.cfDone)).asUInt)
+  val hasTrap = resultUpdate.map(x => x.valid && x.bits.trap).reduce(_ || _)
 
-  val limit = firstTrapIdx + 1.U
-  val trapReadyToRetire = hasTrap && (limit <= countValid)
-  val deqReady = Mux(trapReadyToRetire, limit, countValid)
+  val deqReady = {
+    val blockRetire = VecInit
+      .tabulate(p.retirementLanes) { i =>
+        if (i == 0) {
+          !resultUpdate(i).valid || !resultUpdate(i).bits.cfDone
+        } else {
+          !resultUpdate(i).valid || !resultUpdate(i).bits.cfDone || resultUpdate(i - 1).bits.trap
+        }
+      }
+      .asUInt
+    Ctz(blockRetire)
+  }
 
   instBuffer.io.deqReady := deqReady
 
-  val trapRetired = trapReadyToRetire
-  instBuffer.io.flush := trapRetired
-
-  if (!mini && p.enableRvv) {
-     accEnqPtr := Mux(trapRetired, 0.U, accEnqPtr + instBuffer.io.enqValid)
-     accDeqPtr := Mux(trapRetired, 0.U, accDeqPtr + deqReady)
-
-     for (x <- 0 until bufferSize) {
-         val isEnqueuing = (0 until p.instructionLanes).map(k => (k.U < instBuffer.io.enqValid) && (x.U === accEnqPtr + k.U)).reduce(_||_)
-         vectorWriteAccumulator.get(x) := Mux(trapRetired || isEnqueuing, 0.U.asTypeOf(vectorWriteAccumulator.get(0)), vectorAccumulatorNext.get(x))
-     }
+  val trapRetired = {
+    val laneReady = VecInit(
+      resultUpdate.take(p.retirementLanes).map(x => x.valid && x.bits.cfDone)
+    )
+    // This does not consider previous traps because we're going to reduce.
+    val laneCanTrap = laneReady.scanLeft(true.B)(_ && _).drop(1)
+    VecInit
+      .tabulate(p.retirementLanes) { i =>
+        laneCanTrap(i) && resultUpdate(i).bits.trap
+      }
+      .reduce(_ || _)
   }
 
-  resultBuffer := Mux(trapRetired,
-                      VecInit(Seq.fill(bufferSize)(MakeInvalid(new InstructionUpdate))),
-                      ShiftVectorRight(resultUpdate, deqReady))
+  instBuffer.io.flush := trapRetired
+  when(trapRetired) {
+    regAfterFlush := true.B
+  }.elsewhen(hasFire) {
+    regAfterFlush := false.B
+  }
 
-  val retiredEcalls = PopCount(VecInit((0 until bufferSize).map(i => (i.U < deqReady) && instBuffer.io.dataOut(i).isEcall)).asUInt)
-  io.nRetired := deqReady - retiredEcalls
+  if (p.enableRvv) {
+    accEnqPtr := Mux(trapRetired, 0.U, accEnqPtr + instBuffer.io.enqValid)
+    accDeqPtr := Mux(trapRetired, 0.U, accDeqPtr + deqReady)
+
+    val clearVstart = VecInit(
+      (0 until p.retirementLanes).map { i =>
+        (i.U < deqReady) && !resultUpdate(i).bits.trap && instBuffer.io.dataOut(i).resetsVstart
+      }
+    ).asUInt.orR
+    io.clearVstart.get := clearVstart
+
+    if (!mini) {
+      val tagWidth = log2Ceil(bufferSize)
+      for (x <- 0 until bufferSize) {
+        val isEnqueuing = (0 until p.instructionLanes)
+          .map { k =>
+            val slotIdx = if (bufferSize > 1) (accEnqPtr +& k.U)(tagWidth - 1, 0) else 0.U
+            (k.U < instBuffer.io.enqValid) && (x.U === slotIdx)
+          }
+          .reduce(_ || _)
+        vectorWriteAccumulator.get(x) := Mux(
+          trapRetired || isEnqueuing,
+          0.U.asTypeOf(vectorWriteAccumulator.get(0)),
+          vectorAccumulatorNext.get(x)
+        )
+      }
+    }
+  }
+
+  resultBuffer := Mux(
+    trapRetired,
+    VecInit(Seq.fill(bufferSize)(MakeInvalid(new InstructionUpdate))),
+    ShiftVectorRight(resultUpdate, deqReady)
+  )
+
+  val retiredEcalls = PopCount(
+    VecInit(
+      (0 until p.retirementLanes).map(i => (i.U < deqReady) && instBuffer.io.dataOut(i).isEcall)
+    ).asUInt
+  )
+
+  // Register inputs to break timing path before subtraction
+  val deqReady_reg      = RegNext(deqReady, 0.U)
+  val retiredEcalls_reg = RegNext(retiredEcalls, 0.U)
+  io.nRetired    := deqReady_reg - retiredEcalls_reg
   io.trapPending := RegNext(hasTrap && !trapRetired, false.B)
+  io.trapRetired := trapRetired
 
-  for (i <- 0 until bufferSize) {
-    val valid = (i.U < instBuffer.io.deqReady)
-    val allowDebug = resultUpdate(i).bits.trap && instBuffer.io.dataOut(i).isControlFlow && noFire0Fault
-    io.debug.inst(i).valid := valid
-    io.debug.inst(i).bits.pc := MuxOR(valid, instBuffer.io.dataOut(i).addr)
-    io.debug.inst(i).bits.inst := MuxOR(valid && !mini.B, instBuffer.io.dataOut(i).inst)
-    io.debug.inst(i).bits.data := MuxOR(valid && !mini.B, resultUpdate(i).bits.result)
-    io.debug.inst(i).bits.idx := MuxOR(valid, Mux(resultUpdate(i).bits.trap && !allowDebug, noWriteRegIdx, instBuffer.io.dataOut(i).idx))
-    io.debug.inst(i).bits.trap := MuxOR(valid, resultUpdate(i).bits.trap)
-    if (!mini && p.enableRvv) {
-      val pIdx = accDeqPtr + i.U
-      io.debug.inst(i).bits.vecWrites.get := debugVectorWrites.get(pIdx)
-    } else if (p.enableRvv) {
-      io.debug.inst(i).bits.vecWrites.get := 0.U.asTypeOf(io.debug.inst(i).bits.vecWrites.get)
+  io.debug.foreach { debug =>
+    for (i <- 0 until p.retirementLanes) {
+      val valid      = (i.U < instBuffer.io.deqReady)
+      val allowDebug =
+        resultUpdate(i).bits.trap && instBuffer.io.dataOut(i).isControlFlow && noFire0FaultRetire
+      debug.inst(i).valid     := valid
+      debug.inst(i).bits.pc   := MuxOR(valid, instBuffer.io.dataOut(i).addr)
+      debug.inst(i).bits.inst := MuxOR(valid && !mini.B, instBuffer.io.dataOut(i).inst)
+      debug.inst(i).bits.data := MuxOR(valid && !mini.B, resultUpdate(i).bits.result)
+      debug.inst(i).bits.idx  := MuxOR(
+        valid,
+        Mux(resultUpdate(i).bits.trap && !allowDebug, noWriteRegIdx, instBuffer.io.dataOut(i).idx)
+      )
+      debug.inst(i).bits.trap := MuxOR(valid, resultUpdate(i).bits.trap)
+      if (p.enableRvv) {
+        val tagWidth = log2Ceil(bufferSize)
+        val pIdx     = if (bufferSize > 1) (accDeqPtr +& i.U)(tagWidth - 1, 0) else 0.U
+        if (!mini) {
+          val maskedVecWrites = Wire(Vec(8, Valid(new VectorWrite)))
+          for (k <- 0 until 8) {
+            maskedVecWrites(k).valid := debugVectorWrites.get(pIdx)(k).valid && !resultUpdate(
+              i
+            ).bits.trap
+            maskedVecWrites(k).bits := debugVectorWrites.get(pIdx)(k).bits
+          }
+          debug.inst(i).bits.vecWrites.get := maskedVecWrites
+        } else {
+          debug.inst(i).bits.vecWrites.get := 0.U.asTypeOf(debug.inst(i).bits.vecWrites.get)
+        }
+      }
     }
   }
 }

@@ -12,7 +12,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-
 """Test runner for CoralNPU SoC Verilator simulation.
 
 Launches the Verilator simulator, loads an ELF binary via the SPI loader,
@@ -51,6 +50,7 @@ class SimTestRunner:
         sim_timeout,
         trace_file=None,
         highmem=False,
+        rv64=False,
         itcm_size_kbytes=8,
         dtcm_size_kbytes=32,
         loader_mode="backdoor",
@@ -59,6 +59,7 @@ class SimTestRunner:
         self.sim_timeout = sim_timeout
         self.trace_file = trace_file
         self.highmem = highmem
+        self.rv64 = rv64
         self.itcm_size_kbytes = itcm_size_kbytes
         self.dtcm_size_kbytes = dtcm_size_kbytes
         self.loader_mode = loader_mode
@@ -136,17 +137,23 @@ class SimTestRunner:
     def run(self):
         r = runfiles.Create()
 
-        sim_bin_name = "Vchip_verilator_highmem" if self.highmem else "Vchip_verilator"
+        suffix = ("_highmem"
+                  if self.highmem else "") + ("_rv64" if self.rv64 else "")
+        sim_bin_name = f"Vchip_verilator{suffix}"
         sim_bin_path = r.Rlocation("coralnpu_hw/fpga/" + sim_bin_name)
         if not sim_bin_path or not os.path.exists(sim_bin_path):
-            build_target = "build_chip_verilator_highmem" if self.highmem else "build_chip_verilator"
+            build_target = f"build_chip_verilator{suffix}"
             long_path = f"coralnpu_hw/fpga/{build_target}/com.google.coralnpu_fpga_chip_verilator_0.1/sim-verilator/Vchip_verilator"
             sim_bin_path = r.Rlocation(long_path)
             if not sim_bin_path or not os.path.exists(sim_bin_path):
-                logging.error(f"Could not find simulator binary ({sim_bin_name}) in runfiles.")
+                logging.error(
+                    f"Could not find simulator binary ({sim_bin_name}) in runfiles."
+                )
                 return 1
 
-        loader_path = r.Rlocation("coralnpu_hw/utils/coralnpu_soc_loader/loader")
+        loader_path = r.Rlocation(
+            "coralnpu_hw/utils/coralnpu_soc_loader/loader"
+        )
         if not loader_path or not os.path.exists(loader_path):
             logging.error("Could not find loader binary in runfiles.")
             return 1
@@ -156,7 +163,9 @@ class SimTestRunner:
         sim_env["SPI_DPI_PORT"] = str(port)
 
         # Ensure required data files are in Current working directory
-        raw_image_path = r.Rlocation("coralnpu_hw/fpga/ip/ispyocto/grey_bars_320x240.raw")
+        raw_image_path = r.Rlocation(
+            "coralnpu_hw/fpga/ip/ispyocto/grey_bars_320x240.raw"
+        )
         if raw_image_path and os.path.exists(raw_image_path):
             if not os.path.exists("grey_bars_320x240.raw"):
                 try:
@@ -203,11 +212,9 @@ class SimTestRunner:
                         # Filter out misleading trace-related paths from the simulator,
                         # as they point to sandbox locations that are not useful after
                         # the test finishes.
-                        if (
-                            "Writing simulation traces to" in stripped
-                            or "You can view the simulation traces" in stripped
-                            or "gtkwave" in stripped
-                        ):
+                        if ("Writing simulation traces to" in stripped
+                                or "You can view the simulation traces"
+                                in stripped or "gtkwave" in stripped):
                             continue
 
                         logging.warning(f"[SIM] {stripped}")
@@ -222,7 +229,9 @@ class SimTestRunner:
                     pipe.close()
 
             self.threads.append(
-                threading.Thread(target=stdout_reader, args=(self.sim_proc.stdout,))
+                threading.Thread(
+                    target=stdout_reader, args=(self.sim_proc.stdout, )
+                )
             )
             self.threads.append(
                 threading.Thread(
@@ -266,7 +275,9 @@ class SimTestRunner:
                     "running loader in --csr_only mode."
                 )
             else:
-                logging.warning(f"SIM_TEST: Loading ELF over SPI: {self.elf_file}")
+                logging.warning(
+                    f"SIM_TEST: Loading ELF over SPI: {self.elf_file}"
+                )
             loader_cmd = [
                 loader_path,
                 self.elf_file,
@@ -287,7 +298,8 @@ class SimTestRunner:
 
             loader_threads = [
                 threading.Thread(
-                    target=self._stream_reader, args=(self.loader_proc.stdout, "LOADER")
+                    target=self._stream_reader,
+                    args=(self.loader_proc.stdout, "LOADER")
                 ),
                 threading.Thread(
                     target=self._stream_reader,
@@ -339,7 +351,9 @@ class SimTestRunner:
                 logging.warning("SIM_TEST: TEST FAILED")
                 return 1
             else:
-                logging.warning("SIM_TEST: No pass/fail detected within timeout.")
+                logging.warning(
+                    "SIM_TEST: No pass/fail detected within timeout."
+                )
                 return 1
 
         except (subprocess.TimeoutExpired, RuntimeError) as e:
@@ -359,7 +373,9 @@ class SimTestRunner:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="CoralNPU SoC simulation test runner.")
+    parser = argparse.ArgumentParser(
+        description="CoralNPU SoC simulation test runner."
+    )
     parser.add_argument("elf_file", help="Path to the ELF binary to test.")
     parser.add_argument(
         "--sim_timeout",
@@ -368,26 +384,39 @@ def main():
         help="Seconds to wait for test result after loading.",
     )
     parser.add_argument(
-        "--trace", nargs="?", const="sim_trace.fst", help="Save waveform trace to file."
+        "--trace",
+        nargs="?",
+        const="sim_trace.fst",
+        help="Save waveform trace to file."
     )
     parser.add_argument(
-        "--highmem", action="store_true", help="Use highmem simulator configuration."
+        "--highmem",
+        action="store_true",
+        help="Use highmem simulator configuration."
+    )
+    parser.add_argument(
+        "--rv64",
+        action="store_true",
+        help="Use RV64 simulator configuration."
     )
     parser.add_argument(
         "--itcm_size_kbytes", type=int, default=8, help="ITCM size in KBytes."
     )
     parser.add_argument(
-        "--dtcm_size_kbytes", type=int, default=32, help="DTCM size in KBytes."
+        "--dtcm_size_kbytes",
+        type=int,
+        default=32,
+        help="DTCM size in KBytes."
     )
     parser.add_argument(
         "--loader",
         choices=["backdoor", "spi"],
         default="backdoor",
         help="How to deliver the ELF to the SoC. 'backdoor' (default) uses "
-             "sram_load_elf via DPI in the simulator and only fires the "
-             "kickoff CSR writes over SPI. 'spi' streams the entire ELF over "
-             "the spi2tlul bridge (kept for spi2tlul-loader regression "
-             "coverage).",
+        "sram_load_elf via DPI in the simulator and only fires the "
+        "kickoff CSR writes over SPI. 'spi' streams the entire ELF over "
+        "the spi2tlul bridge (kept for spi2tlul-loader regression "
+        "coverage).",
     )
     args = parser.parse_args()
 
@@ -396,6 +425,7 @@ def main():
         args.sim_timeout,
         args.trace,
         args.highmem,
+        args.rv64,
         args.itcm_size_kbytes,
         args.dtcm_size_kbytes,
         args.loader,

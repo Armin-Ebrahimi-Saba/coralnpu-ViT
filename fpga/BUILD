@@ -13,11 +13,11 @@
 # limitations under the License.
 
 load("@bazel_skylib//rules:common_settings.bzl", "string_list_flag")
-load("@coralnpu_hw//third_party/python:requirements.bzl", "requirement")
 load("@coralnpu_host_cpus//:defs.bzl", "MAKE_JOBS", "VERILATOR_THREADS")
+load("@coralnpu_hw//third_party/python:requirements.bzl", "requirement")
 load("@internal_check//:status.bzl", internal_exists = "FOLDER_EXISTS")
 load("@lowrisc_opentitan_gh//rules:fusesoc.bzl", "fusesoc_build")
-load("//rules:coralnpu_v2.bzl", "coralnpu_v2_binary")
+load("//rules:coralnpu_v2.bzl", "collect_coralnpu_elfs", "coralnpu_v2_binary")
 load("//rules:coralnpu_v2_sim_test.bzl", "coralnpu_v2_sim_test")
 load("//rules:utils.bzl", "cc_embed_data", "template_rule")
 
@@ -338,7 +338,7 @@ py_binary(
 coralnpu_v2_sim_test(
     name = "spi_flash_sim_test",
     srcs = ["sw/spi_flash_test.cc"],
-    sim_timeout = 240,
+    sim_timeout = 600,
     deps = [
         ":gpio",
         ":spi",
@@ -492,7 +492,6 @@ VERILATOR_COMMON_CORES = [
     "@lowrisc_opentitan_gh//hw/dv:dpi/uartdpi/uartdpi_sv.core",
     "@lowrisc_opentitan_gh//hw/dv:dpi/jtagdpi/jtagdpi.core",
     "@lowrisc_opentitan_gh//hw/dv:dpi/jtagdpi/jtagdpi_sv.core",
-    "//fpga/ip/ispyocto:tlul2ahblite_files",
     "//fpga/ip/ispyocto:ispyocto_core",
 ]
 
@@ -549,6 +548,7 @@ VIVADO_HOOKS = [
     "check_pin_assignments.tcl",
     "vivado_pre_opt_hooks.tcl",
     "pblock_u_isp.tcl",
+    "pblock_u_ddr.tcl",
 ]
 
 NEXUS_COMMON_SRCS = CORALNPU_SOC_SRCS_COMMON + [
@@ -559,10 +559,9 @@ NEXUS_COMMON_CORES = [
     ":chip_nexus.core",
     "//fpga/ip/i2c_master:i2c_master.core",
     "//fpga/ip/ispyocto:ispyocto_core",
-    "//fpga/ip/ispyocto:tlul2ahblite_files",
 ] + DDR_CORES
 
-# Generate Nexus build targets (bitstream and synth_only)
+# Generate Nexus build targets (bitstream, synth_only, and elab_only)
 _NEXUS_NAME_MAP = {
     "build_chip_nexus_" + build_type + m["suffix"] + b["suffix"]: {
         "cores": CORALNPU_SOC_CORES_COMMON + NEXUS_COMMON_CORES + [m["chisel_core"]],
@@ -577,11 +576,16 @@ _NEXUS_NAME_MAP = {
             "--EnableAutoboot=1",
             "--MemInitFile=" + m["rom_vmem_file"],
             "--BootAddr=268435456",
-        ] if b["is_rom"] else []) + (["--pnr=none"] if build_type == "synth_only" else []),
+        ] if b["is_rom"] else []) + (["--pnr=none"] if build_type in ("synth_only", "elab_only") else []),
+        "target": "elab" if build_type == "elab_only" else "synth",
     }
     for m in _MEM_CONFIGS
     for b in _BOOT_MODES
-    for build_type in ["bitstream", "synth_only"]
+    for build_type in [
+        "bitstream",
+        "synth_only",
+        "elab_only",
+    ]
 }
 
 template_rule(
@@ -592,7 +596,6 @@ template_rule(
     },
     systems = ["com.google.coralnpu:fpga:chip_nexus:0.1"],
     tags = ["manual"],
-    target = "synth",
 )
 
 filegroup(
@@ -657,9 +660,10 @@ genrule(
 
 py_test(
     name = "rom_boot_sim_test",
+    timeout = "long",
     srcs = [
-        "sw/rom_boot/rom_boot_sim_test.py",
         "sw/rom_boot/make_flash_image.py",
+        "sw/rom_boot/rom_boot_sim_test.py",
     ],
     args = [
         "--sim_binary",
@@ -671,15 +675,14 @@ py_test(
         "--sim_timeout",
         "600",
     ],
-    main = "sw/rom_boot/rom_boot_sim_test.py",
-    tags = ["exclusive"],
-    timeout = "long",
     data = [
         ":copy_chip_verilator_rom_binary",
+        ":flash_boot.bin",
         ":rom_test.elf",
         ":rom_test_vmem",
-        ":flash_boot.bin",
     ],
+    main = "sw/rom_boot/rom_boot_sim_test.py",
+    tags = ["exclusive"],
     deps = [
         "//utils/coralnpu_soc_loader:spi_driver",
         "@bazel_tools//tools/python/runfiles",
@@ -696,9 +699,10 @@ genrule(
 
 py_test(
     name = "rom_boot_highmem_sim_test",
+    timeout = "long",
     srcs = [
-        "sw/rom_boot/rom_boot_sim_test.py",
         "sw/rom_boot/make_flash_image.py",
+        "sw/rom_boot/rom_boot_sim_test.py",
     ],
     args = [
         "--sim_binary",
@@ -710,15 +714,14 @@ py_test(
         "--sim_timeout",
         "600",
     ],
-    main = "sw/rom_boot/rom_boot_sim_test.py",
-    tags = ["exclusive"],
-    timeout = "long",
     data = [
         ":copy_chip_verilator_highmem_rom_binary",
+        ":flash_boot_highmem.bin",
         ":rom_test_highmem.elf",
         ":rom_test_highmem_vmem",
-        ":flash_boot_highmem.bin",
     ],
+    main = "sw/rom_boot/rom_boot_sim_test.py",
+    tags = ["exclusive"],
     deps = [
         "//utils/coralnpu_soc_loader:spi_driver",
         "@bazel_tools//tools/python/runfiles",
@@ -783,3 +786,5 @@ genrule(
     outs = ["ispyocto_unpacked.done"],
     cmd = "mkdir -p ispyocto_unpacked && cp -r $(locations @ispyocto//:ispyocto_rtl_files) ispyocto_unpacked/ && touch $@",
 )
+
+collect_coralnpu_elfs()

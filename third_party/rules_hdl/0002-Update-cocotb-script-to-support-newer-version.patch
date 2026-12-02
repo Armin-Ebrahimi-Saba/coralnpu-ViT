@@ -1,16 +1,16 @@
-From 12a360ec38a25caf623518c40d08445462ba8dd6 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Derek Chow <derekjchow@google.com>
 Date: Thu, 27 Feb 2025 20:56:54 +0000
-Subject: [PATCH] Update cocotb script to support newer version.
+Subject: [PATCH 02/16] Update cocotb script to support newer version.
 
 Target: ddb9634ec4fdd19f2464e5926252b262d0779fab
 ---
  cocotb/cocotb.bzl                             |  2 +-
  cocotb/cocotb_wrapper.py                      | 20 +++++++++--
  ...-Remove-autodetect-of-VERILATOR_ROOT.patch | 35 +++++++++++++++++++
- .../verilator/verilator.BUILD.bazel           |  8 +++--
+ .../verilator/verilator.BUILD.bazel           |  9 +++--
  dependency_support/verilator/verilator.bzl    | 10 ++++--
- 5 files changed, 67 insertions(+), 8 deletions(-)
+ 5 files changed, 67 insertions(+), 9 deletions(-)
  create mode 100644 dependency_support/verilator/0001-Remove-autodetect-of-VERILATOR_ROOT.patch
 
 diff --git a/cocotb/cocotb.bzl b/cocotb/cocotb.bzl
@@ -73,27 +73,18 @@ index 03d0dbc..d6829c6 100644
 -    check_results_file(results_xml)
 diff --git a/dependency_support/verilator/0001-Remove-autodetect-of-VERILATOR_ROOT.patch b/dependency_support/verilator/0001-Remove-autodetect-of-VERILATOR_ROOT.patch
 new file mode 100644
-index 0000000..9022652
+index 0000000..fd219ca
 --- /dev/null
 +++ b/dependency_support/verilator/0001-Remove-autodetect-of-VERILATOR_ROOT.patch
-@@ -0,0 +1,35 @@
-+From a5369fe645344bb80cad339fe0a77233b535e50c Mon Sep 17 00:00:00 2001
-+From: Alex Van Damme <atv@google.com>
-+Date: Mon, 3 Mar 2025 14:59:47 -0800
-+Subject: [PATCH] Remove autodetect of VERILATOR_ROOT
-+
-+---
-+ bin/verilator | 13 -------------
-+ 1 file changed, 13 deletions(-)
-+
+@@ -0,0 +1,25 @@
 +diff --git a/bin/verilator b/bin/verilator
-+index 7e7c2f6b0..b1e88e2d0 100755
++index cb866e243..f73502df9 100755
 +--- a/bin/verilator
 ++++ b/bin/verilator
-+@@ -69,19 +69,6 @@ if (! GetOptions(
++@@ -87,20 +87,6 @@ if (! GetOptions(
 +     pod2usage(-exitstatus => 2, -verbose => 0);
 + }
-+ 
++
 +-# WARNING: $verilator_pkgdatadir_relpath is substituted during Verilator 'make install'
 +-my $verilator_pkgdatadir_relpath = "..";
 +-my $verilator_root = realpath("$RealBin/$verilator_pkgdatadir_relpath");
@@ -107,13 +98,12 @@ index 0000000..9022652
 +-    print "export VERILATOR_ROOT='$verilator_root'\n" if $Debug;
 +-    $ENV{VERILATOR_ROOT} = $verilator_root;
 +-}
-+ 
-+ if ($opt_gdbbt && !gdb_works()) {
-+     warn "-Info: --gdbbt ignored: gdb doesn't seem to be working\n" if $Debug;
-+-- 
-+2.48.1.711.g2feabab25a-goog
++-
++ my $lldb_selected = 0;
++ if (($opt_gdb || $opt_gdbbt) && !gdb_works()) {
++     if (lldb_works()) {
 diff --git a/dependency_support/verilator/verilator.BUILD.bazel b/dependency_support/verilator/verilator.BUILD.bazel
-index 3c6f975..77860d1 100644
+index 3c6f975..cdb96d7 100644
 --- a/dependency_support/verilator/verilator.BUILD.bazel
 +++ b/dependency_support/verilator/verilator.BUILD.bazel
 @@ -252,7 +252,10 @@ verilator_bisonpre(
@@ -128,15 +118,7 @@ index 3c6f975..77860d1 100644
      strip_include_prefix = "include/",
  )
  
-@@ -363,7 +366,6 @@ cc_library(
-         "include/verilated_vcd_sc.h",
-         "include/verilated_vpi.h",
-         "include/verilated.h",
--        "include/verilatedos.h",
-     ],
-     # TODO: Remove these once upstream fixes these warnings
-     copts = [
-@@ -391,6 +393,7 @@ cc_library(
+@@ -391,6 +392,7 @@ cc_library(
          "@accellera_systemc//:systemc",
          "@net_zlib//:zlib",
          ":vltstd",
@@ -144,7 +126,7 @@ index 3c6f975..77860d1 100644
      ],
  )
  
-@@ -460,6 +463,7 @@ cc_binary(
+@@ -460,6 +462,7 @@ cc_binary(
          "include/verilated_vpi.h",
          "include/verilated.h",
          "include/verilatedos.h",
@@ -153,7 +135,7 @@ index 3c6f975..77860d1 100644
          "include/vltstd/sv_vpi_user.h",
          "include/vltstd/vpi_user.h",
 diff --git a/dependency_support/verilator/verilator.bzl b/dependency_support/verilator/verilator.bzl
-index 376a24f..427febb 100644
+index 376a24f..749c6b6 100644
 --- a/dependency_support/verilator/verilator.bzl
 +++ b/dependency_support/verilator/verilator.bzl
 @@ -22,7 +22,11 @@ def verilator():
@@ -163,12 +145,12 @@ index 376a24f..427febb 100644
 -        urls = ["https://github.com/verilator/verilator/archive/refs/tags/v5.022.tar.gz"],
 -        sha256 = "3c2f5338f4b6ce7e2f47a142401acdd18cbf4c5da06092618d6d036c0afef12d",
 -        strip_prefix = "verilator-5.022",
-+        urls = ["https://github.com/verilator/verilator/archive/refs/tags/v5.032.tar.gz"],
-+        sha256 = "5a262564b10be8bdb31ff4fb67d77bcf5f52fc1b4e6c88d5ca3264fb481f1e41",
-+        strip_prefix = "verilator-5.032",
++        urls = ["https://github.com/verilator/verilator/archive/b97df914ddcbff470c5a37d3c1bd99d9813f4698.tar.gz"],
++        sha256 = "0c39870b81be2d6eb827e2cd2e483de45917d80d550358930408dfc07730c8db",
++        strip_prefix = "verilator-b97df914ddcbff470c5a37d3c1bd99d9813f4698",
 +        patch_args = ["-p1"],
 +        patches = [
-+            Label("@rules_hdl//dependency_support/verilator:0001-Remove-autodetect-of-VERILATOR_ROOT.patch"),
++           Label("@rules_hdl//dependency_support/verilator:0001-Remove-autodetect-of-VERILATOR_ROOT.patch"),
 +        ],
      )
 -- 

@@ -24,12 +24,12 @@ from coralnpu_test_utils.sim_test_fixture import Fixture
 
 
 async def vector_load_store(
-        dut,
-        elf_name: str,
-        dtype,
-        in_size: int,
-        out_size: int,
-        pattern: list[int],
+    dut,
+    elf_name: str,
+    dtype,
+    in_size: int,
+    out_size: int,
+    pattern: list[int],
 ):
     """RVV load-store test template.
 
@@ -55,8 +55,10 @@ async def vector_load_store(
 
     await fixture.run_to_halt()
 
-    actual_outputs = (await fixture.read(
-        'out_buf', out_size * np.dtype(dtype).itemsize)).view(dtype)
+    actual_outputs = (
+        await fixture.read('out_buf',
+                           out_size * np.dtype(dtype).itemsize)
+    ).view(dtype)
     debug_msg = str({
         'input': input_data,
         'expected': expected_outputs,
@@ -65,11 +67,12 @@ async def vector_load_store(
 
     assert (actual_outputs == expected_outputs).all(), debug_msg
 
+
 async def vector_load_store_v2(
-        dut,
-        elf_name: str,
-        cases: list[dict],  # keys: impl, vl, in_size, out_size, pattern.
-        dtype,
+    dut,
+    elf_name: str,
+    cases: list[dict],  # keys: impl, vl, in_size, out_size, pattern.
+    dtype,
 ):
     """RVV load-store test template.
 
@@ -79,8 +82,8 @@ async def vector_load_store_v2(
     r = runfiles.Create()
     await fixture.load_elf_and_lookup_symbols(
         r.Rlocation('coralnpu_hw/tests/cocotb/rvv/load_store/' + elf_name),
-        ['impl', 'vl', 'in_buf', 'out_buf'] +
-            list({c['impl'] for c in cases}),
+        ['impl', 'vl', 'in_buf', 'out_buf'] + list({c['impl']
+                                                    for c in cases}),
     )
 
     min_value = np.iinfo(dtype).min
@@ -105,8 +108,10 @@ async def vector_load_store_v2(
 
         await fixture.run_to_halt()
 
-        actual_outputs = (await fixture.read(
-            'out_buf', out_size * np.dtype(dtype).itemsize)).view(dtype)
+        actual_outputs = (
+            await fixture.read('out_buf',
+                               out_size * np.dtype(dtype).itemsize)
+        ).view(dtype)
 
         debug_msg = str({
             'impl': impl,
@@ -118,11 +123,11 @@ async def vector_load_store_v2(
 
 
 async def vector_load_segmented_indexed(
-        dut,
-        elf_name: str,
-        cases: list[dict],  # keys: impl, vl, segments, in_bytes, out_size.
-        dtype,
-        index_dtype,
+    dut,
+    elf_name: str,
+    cases: list[dict],  # keys: impl, vl, segments, in_bytes, out_size.
+    dtype,
+    index_dtype,
 ):
     """RVV load-store test template for segmented indexed loads.
 
@@ -133,7 +138,8 @@ async def vector_load_segmented_indexed(
     await fixture.load_elf_and_lookup_symbols(
         r.Rlocation('coralnpu_hw/tests/cocotb/rvv/load_store/' + elf_name),
         ['impl', 'vl', 'in_buf', 'out_buf', 'index_buf'] +
-            list({c['impl'] for c in cases}),
+        list({c['impl']
+              for c in cases}),
     )
 
     rng = np.random.default_rng()
@@ -147,7 +153,8 @@ async def vector_load_segmented_indexed(
         # Don't go beyond the buffer.
         index_max = min(
             in_bytes - segments * np.dtype(dtype).itemsize,
-            np.iinfo(index_dtype).max)
+            np.iinfo(index_dtype).max
+        )
         # TODO(davidgao): currently assuming the vl is supported.
         # We'll eventually want to test unsupported vl.
         indices = rng.integers(0, index_max + 1, out_size, dtype=index_dtype)
@@ -173,8 +180,10 @@ async def vector_load_segmented_indexed(
 
         await fixture.run_to_halt()
 
-        actual_outputs = (await fixture.read(
-            'out_buf', out_size * np.dtype(dtype).itemsize)).view(dtype)
+        actual_outputs = (
+            await fixture.read('out_buf',
+                               out_size * np.dtype(dtype).itemsize)
+        ).view(dtype)
 
         debug_msg = str({
             'impl': impl,
@@ -188,11 +197,11 @@ async def vector_load_segmented_indexed(
 
 
 async def vector_store_segmented_indexed(
-        dut,
-        elf_name: str,
-        cases: list[dict],  # keys: impl, vl, segments, out_size.
-        data_dtype,
-        index_dtype,
+    dut,
+    elf_name: str,
+    cases: list[dict],  # keys: impl, vl, segments, out_size.
+    data_dtype,
+    index_dtype,
 ):
     """RVV load-store test template for segmented indexed stores.
 
@@ -203,7 +212,8 @@ async def vector_store_segmented_indexed(
     await fixture.load_elf_and_lookup_symbols(
         r.Rlocation('coralnpu_hw/tests/cocotb/rvv/load_store/' + elf_name),
         ['impl', 'vl', 'in_buf', 'out_buf', 'index_buf'] +
-            list({c['impl'] for c in cases}),
+        list({c['impl']
+              for c in cases}),
     )
 
     rng = np.random.default_rng()
@@ -217,7 +227,8 @@ async def vector_store_segmented_indexed(
         # Don't go beyond the buffer.
         index_max = min(
             np.iinfo(index_dtype).max,
-            out_size * np.dtype(data_dtype).itemsize)
+            out_size * np.dtype(data_dtype).itemsize
+        )
         assert vl * struct_bytes <= index_max
         index_max = index_max - struct_bytes
         # TODO(davidgao): currently assuming the vl is supported.
@@ -236,14 +247,15 @@ async def vector_store_segmented_indexed(
                 indices[i] = rng.integers(0, index_max + 1, 1)[0]
                 retries = retries + 1
             exclusion_set = exclusion_set.union(
-                range(indices[i], indices[i] + struct_bytes))
-        input_data = rng.integers(0, np.iinfo(data_dtype).max + 1,
-                                  segments * vl,
-                                  dtype=data_dtype)
+                range(indices[i], indices[i] + struct_bytes)
+            )
+        input_data = rng.integers(
+            0, np.iinfo(data_dtype).max + 1, segments * vl, dtype=data_dtype
+        )
         # Index is in bytes so output needs to be in bytes.
         output_data = np.zeros(
-            out_size * np.dtype(data_dtype).itemsize,
-            dtype=np.uint8)
+            out_size * np.dtype(data_dtype).itemsize, dtype=np.uint8
+        )
         # Compute expected outputs. Note that indices are in bytes for all stores.
         expected_outputs = output_data.copy()
         elem_size = np.dtype(data_dtype).itemsize
@@ -253,7 +265,9 @@ async def vector_store_segmented_indexed(
                          indices_in_use.reshape(1, -1, 1) + \
                          np.arange(elem_size).reshape(1, 1, -1)
         indices_in_use = indices_in_use.reshape(-1)
-        np.put_along_axis(expected_outputs, indices_in_use, input_data_bytes, None)
+        np.put_along_axis(
+            expected_outputs, indices_in_use, input_data_bytes, None
+        )
         expected_outputs = expected_outputs.view(data_dtype)
 
         await fixture.write_ptr('impl', impl)
@@ -264,8 +278,11 @@ async def vector_store_segmented_indexed(
 
         await fixture.run_to_halt()
 
-        actual_outputs = (await fixture.read(
-            'out_buf', out_size * np.dtype(data_dtype).itemsize)).view(data_dtype)
+        actual_outputs = (
+            await
+            fixture.read('out_buf',
+                         out_size * np.dtype(data_dtype).itemsize)
+        ).view(data_dtype)
 
         debug_msg = str({
             'impl': impl,
@@ -328,9 +345,10 @@ async def load_store_bits(dut):
             cases.append({'impl': 'vlm_vsm_v_b%d' % _ratio, 'vl': _vl})
     await fixture.load_elf_and_lookup_symbols(
         r.Rlocation(
-            'coralnpu_hw/tests/cocotb/rvv/load_store/load_store_bits.elf'),
-        ['vl', 'in_buf', 'out_buf', 'impl'] +
-            list({c['impl'] for c in cases}),
+            'coralnpu_hw/tests/cocotb/rvv/load_store/load_store_bits.elf'
+        ),
+        ['vl', 'in_buf', 'out_buf', 'impl'] + list({c['impl']
+                                                    for c in cases}),
     )
     rng = np.random.default_rng()
     for c in cases:
@@ -340,7 +358,8 @@ async def load_store_bits(dut):
         last_byte_mask = (1 << (vl % 8) - 1) if vl % 8 else 0xFF
 
         input_data = rng.integers(
-            low=0, high=256, size=in_bytes, dtype=np.uint8)
+            low=0, high=256, size=in_bytes, dtype=np.uint8
+        )
         expected_output = input_data
         expected_output[-1] = expected_output[-1] & last_byte_mask
 
@@ -351,7 +370,8 @@ async def load_store_bits(dut):
 
         await fixture.run_to_halt()
 
-        actual_output = (await fixture.read('out_buf', in_bytes)).view(np.uint8)
+        actual_output = (await fixture.read('out_buf',
+                                            in_bytes)).view(np.uint8)
 
         debug_msg = str({
             'impl': impl,
@@ -360,6 +380,7 @@ async def load_store_bits(dut):
             'actual': actual_output,
         })
         assert (actual_output == expected_output).all(), debug_msg
+
 
 @cocotb.test()
 async def load_unit_masked(dut):
@@ -370,10 +391,13 @@ async def load_unit_masked(dut):
 
     await fixture.load_elf_and_lookup_symbols(
         r.Rlocation(
-            'coralnpu_hw/tests/cocotb/rvv/load_store/load_unit_masked.elf'),
-        [ "impl", "vtype", "load_data", "load_addr", "vl", "load_filler",
-          "mask_data", "store_data", "test_unit_load8", "test_unit_load16",
-          "test_unit_load32"],
+            'coralnpu_hw/tests/cocotb/rvv/load_store/load_unit_masked.elf'
+        ),
+        [
+            "impl", "vtype", "load_data", "load_addr", "vl", "load_filler",
+            "mask_data", "store_data", "test_unit_load8", "test_unit_load16",
+            "test_unit_load32"
+        ],
     )
 
     # Each legal (SEW, LMUL) at the configured VLEN, at VLMAX and VLMAX-1.
@@ -408,7 +432,8 @@ async def load_unit_masked(dut):
 
         if use_axi:
             await fixture.write_word(
-                'load_addr', fixture.core_mini_axi.memory_base_addr)
+                'load_addr', fixture.core_mini_axi.memory_base_addr
+            )
 
         await fixture.write_ptr('impl', dtype_to_function[dtype])
         await fixture.write_word('vl', vl)
@@ -424,16 +449,20 @@ async def load_unit_masked(dut):
 
         await fixture.run_to_halt()
 
-        actual_output = (await fixture.read(
-            'store_data', vl * np.dtype(dtype).itemsize)).view(dtype)
+        actual_output = (
+            await fixture.read('store_data',
+                               vl * np.dtype(dtype).itemsize)
+        ).view(dtype)
 
         mask_bits = np.concat([
-            list(reversed(np.unpackbits(x))) for x in mask_data])
+            list(reversed(np.unpackbits(x))) for x in mask_data
+        ])
         for i in range(vl):
             if mask_bits[i]:
                 assert load_data[i] == actual_output[i]
             else:
                 assert load_filler == actual_output[i]
+
 
 @cocotb.test()
 async def store_unit_masked(dut):
@@ -443,10 +472,13 @@ async def store_unit_masked(dut):
 
     await fixture.load_elf_and_lookup_symbols(
         r.Rlocation(
-            'coralnpu_hw/tests/cocotb/rvv/load_store/store_unit_masked.elf'),
-        [ "impl", "vtype", "load_data", "vl", "mask_data", "store_data",
-          "store_addr", "test_unit_store8", "test_unit_store16",
-          "test_unit_store32" ],
+            'coralnpu_hw/tests/cocotb/rvv/load_store/store_unit_masked.elf'
+        ),
+        [
+            "impl", "vtype", "load_data", "vl", "mask_data", "store_data",
+            "store_addr", "test_unit_store8", "test_unit_store16",
+            "test_unit_store32"
+        ],
     )
 
     # Each legal (SEW, LMUL) at the configured VLEN, at VLMAX and VLMAX-1.
@@ -479,7 +511,8 @@ async def store_unit_masked(dut):
 
         if use_axi:
             await fixture.write_word(
-                'store_addr', fixture.core_mini_axi.memory_base_addr)
+                'store_addr', fixture.core_mini_axi.memory_base_addr
+            )
 
         await fixture.write_ptr('impl', dtype_to_function[dtype])
         await fixture.write_word('vl', vl)
@@ -494,14 +527,42 @@ async def store_unit_masked(dut):
             actual_output = \
                 fixture.core_mini_axi.memory[0:output_size].view(dtype)
         else:
-            actual_output = (await fixture.read(
-                'store_data', vl * np.dtype(dtype).itemsize)).view(dtype)
+            actual_output = (
+                await
+                fixture.read('store_data',
+                             vl * np.dtype(dtype).itemsize)
+            ).view(dtype)
 
         mask_bits = np.concat([
-            list(reversed(np.unpackbits(x))) for x in mask_data])
+            list(reversed(np.unpackbits(x))) for x in mask_data
+        ])
         for i in range(vl):
             if mask_bits[i]:
                 assert load_data[i] == actual_output[i]
+
+
+@cocotb.test()
+async def load8_stride0_m1(dut):
+    await vector_load_store(
+        dut=dut,
+        elf_name='load8_stride0_m1.elf',
+        dtype=np.uint8,
+        in_size=32,
+        out_size=16,
+        pattern=[0] * 16,
+    )
+
+
+@cocotb.test()
+async def load8_stride0strict_m1(dut):
+    await vector_load_store(
+        dut=dut,
+        elf_name='load8_stride0strict_m1.elf',
+        dtype=np.uint8,
+        in_size=32,
+        out_size=16,
+        pattern=[0] * 16,
+    )
 
 
 @cocotb.test()
@@ -517,6 +578,7 @@ async def load8_stride2_m1(dut):
         pattern = [2 * i for i in range(_vlmax(0b000, 0b000))],
     )
 
+
 @cocotb.test()
 async def load8_stride2_m1_partial(dut):
     await vector_load_store(
@@ -529,6 +591,7 @@ async def load8_stride2_m1_partial(dut):
         # value); the .cc now derives the same number via vsetvlmax.
         pattern = [2 * i for i in range(_vlmax(0b000, 0b000) - 1)],
     )
+
 
 @cocotb.test()
 async def load8_stride2_mf4(dut):
@@ -543,6 +606,7 @@ async def load8_stride2_mf4(dut):
         pattern = [2 * i for i in range(_vlmax(0b000, 0b110))],
     )
 
+
 @cocotb.test()
 async def load16_stride4_m1(dut):
     await vector_load_store(
@@ -555,6 +619,7 @@ async def load16_stride4_m1(dut):
         # value); the .cc now derives the same number via vsetvlmax.
         pattern = [2 * i for i in range(_vlmax(0b001, 0b000))],
     )
+
 
 @cocotb.test()
 async def load16_stride4_m1_partial(dut):
@@ -569,6 +634,7 @@ async def load16_stride4_m1_partial(dut):
         pattern = [2 * i for i in range(_vlmax(0b001, 0b000) - 1)],
     )
 
+
 @cocotb.test()
 async def load16_stride4_mf2(dut):
     await vector_load_store(
@@ -581,6 +647,7 @@ async def load16_stride4_mf2(dut):
         # value); the .cc now derives the same number via vsetvlmax.
         pattern = [2 * i for i in range(_vlmax(0b001, 0b111))],
     )
+
 
 @cocotb.test()
 async def load32_stride8_m1(dut):
@@ -595,6 +662,7 @@ async def load32_stride8_m1(dut):
         pattern = [2 * i for i in range(_vlmax(0b010, 0b000))],
     )
 
+
 @cocotb.test()
 async def load32_stride8_m1_partial(dut):
     await vector_load_store(
@@ -607,6 +675,7 @@ async def load32_stride8_m1_partial(dut):
         # value); the .cc now derives the same number via vsetvlmax.
         pattern = [2 * i for i in range(_vlmax(0b010, 0b000) - 1)],
     )
+
 
 @cocotb.test()
 async def load_store8_unit_m2(dut):
@@ -647,9 +716,11 @@ async def load_store32_unit_m2(dut):
         pattern=list(range(0, _vlmax(0b010, 0b001))),
     )
 
+
 @cocotb.test()
 async def load8_index8(dut):
     """Test vl*xei8_v_u8 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int):
         return {
             'impl': impl,
@@ -660,9 +731,9 @@ async def load8_index8(dut):
         }
 
     await vector_load_segmented_indexed(
-        dut = dut,
-        elf_name = 'load8_index8.elf',
-        cases = [
+        dut=dut,
+        elf_name='load8_index8.elf',
+        cases=[
             # Unordered
             make_test_case('vluxei8_v_u8mf4', vl = vlmax_of('vluxei8_v_u8mf4')),
             make_test_case('vluxei8_v_u8mf4', vl = vlmax_of('vluxei8_v_u8mf4') - 1),
@@ -690,14 +761,15 @@ async def load8_index8(dut):
             make_test_case('vloxei8_v_u8m8', vl = vlmax_of('vloxei8_v_u8m8')),
             make_test_case('vloxei8_v_u8m8', vl = vlmax_of('vloxei8_v_u8m8') - 1),
         ],
-        dtype = np.uint8,
-        index_dtype = np.uint8,
+        dtype=np.uint8,
+        index_dtype=np.uint8,
     )
 
 
 @cocotb.test()
 async def load8_index8_seg(dut):
     """Test vl*xseg*ei8_v_u8 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int, n_segs: int):
         return {
             'impl': impl,
@@ -708,9 +780,9 @@ async def load8_index8_seg(dut):
         }
 
     await vector_load_segmented_indexed(
-        dut = dut,
-        elf_name = 'load8_index8_seg.elf',
-        cases = [
+        dut=dut,
+        elf_name='load8_index8_seg.elf',
+        cases=[
             # Unordered, segment 2
             make_test_case('vluxseg2ei8_v_u8mf4x2', vl=vlmax_of('vluxseg2ei8_v_u8mf4x2'), n_segs=2),
             make_test_case('vluxseg2ei8_v_u8mf4x2', vl=vlmax_of('vluxseg2ei8_v_u8mf4x2') - 1, n_segs=2),
@@ -826,14 +898,15 @@ async def load8_index8_seg(dut):
             make_test_case('vloxseg8ei8_v_u8m1x8', vl=vlmax_of('vloxseg8ei8_v_u8m1x8'), n_segs=8),
             make_test_case('vloxseg8ei8_v_u8m1x8', vl=vlmax_of('vloxseg8ei8_v_u8m1x8') - 1, n_segs=8),
         ],
-        dtype = np.uint8,
-        index_dtype = np.uint8,
+        dtype=np.uint8,
+        index_dtype=np.uint8,
     )
 
 
 @cocotb.test()
 async def load8_index16(dut):
     """Test vl*xei16_v_u8 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int):
         return {
             'impl': impl,
@@ -844,9 +917,9 @@ async def load8_index16(dut):
         }
 
     await vector_load_segmented_indexed(
-        dut = dut,
-        elf_name = 'load8_index16.elf',
-        cases = [
+        dut=dut,
+        elf_name='load8_index16.elf',
+        cases=[
             # Unordered
             make_test_case('vluxei16_v_u8mf4', vl = vlmax_of('vluxei16_v_u8mf4')),
             make_test_case('vluxei16_v_u8mf4', vl = vlmax_of('vluxei16_v_u8mf4') - 1),
@@ -870,14 +943,15 @@ async def load8_index16(dut):
             make_test_case('vloxei16_v_u8m4', vl = vlmax_of('vloxei16_v_u8m4')),
             make_test_case('vloxei16_v_u8m4', vl = vlmax_of('vloxei16_v_u8m4') - 1),
         ],
-        dtype = np.uint8,
-        index_dtype = np.uint16,
+        dtype=np.uint8,
+        index_dtype=np.uint16,
     )
 
 
 @cocotb.test()
 async def load8_index16_seg(dut):
     """Test vl*xseg*ei16_v_u8 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int, n_segs: int):
         return {
             'impl': impl,
@@ -888,9 +962,9 @@ async def load8_index16_seg(dut):
         }
 
     await vector_load_segmented_indexed(
-        dut = dut,
-        elf_name = 'load8_index16_seg.elf',
-        cases = [
+        dut=dut,
+        elf_name='load8_index16_seg.elf',
+        cases=[
             # Unordered, segment 2
             make_test_case('vluxseg2ei16_v_u8mf4x2', vl=vlmax_of('vluxseg2ei16_v_u8mf4x2'), n_segs=2),
             make_test_case('vluxseg2ei16_v_u8mf4x2', vl=vlmax_of('vluxseg2ei16_v_u8mf4x2') - 1, n_segs=2),
@@ -1006,94 +1080,127 @@ async def load8_index16_seg(dut):
             make_test_case('vloxseg8ei16_v_u8m1x8', vl=vlmax_of('vloxseg8ei16_v_u8m1x8'), n_segs=8),
             make_test_case('vloxseg8ei16_v_u8m1x8', vl=vlmax_of('vloxseg8ei16_v_u8m1x8') - 1, n_segs=8),
         ],
-        dtype = np.uint8,
-        index_dtype = np.uint16,
+        dtype=np.uint8,
+        index_dtype=np.uint16,
     )
 
 
 @cocotb.test()
 async def load8_seg_unit(dut):
     """Test vlseg*e8 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int, n_segs: int):
         return {
-            'impl': impl,
-            'vl': vl,
-            'in_size': vl * n_segs * 2,
-            'out_size': vl * n_segs * 2,
-            'pattern':[
+            'impl':
+            impl,
+            'vl':
+            vl,
+            'in_size':
+            vl * n_segs * 2,
+            'out_size':
+            vl * n_segs * 2,
+            'pattern': [
                 elem * n_segs + seg
-                for seg in range(n_segs) for elem in range(vl)]
+                for seg in range(n_segs)
+                for elem in range(vl)
+            ]
         }
 
     await vector_load_store_v2(
-        dut = dut,
-        elf_name = 'load8_seg_unit.elf',
-        cases = [
+        dut=dut,
+        elf_name='load8_seg_unit.elf',
+        cases=[
             # Seg 2
             make_test_case('vlseg2e8_v_u8mf4x2', vl=vlmax_of('vlseg2e8_v_u8mf4x2'), n_segs=2),
             make_test_case('vlseg2e8_v_u8mf4x2', vl=vlmax_of('vlseg2e8_v_u8mf4x2') - 1, n_segs=2),
+            make_test_case('vlseg2e8_v_u8mf4x2', vl=1, n_segs=2),
             make_test_case('vlseg2e8_v_u8mf2x2', vl=vlmax_of('vlseg2e8_v_u8mf2x2'), n_segs=2),
             make_test_case('vlseg2e8_v_u8mf2x2', vl=vlmax_of('vlseg2e8_v_u8mf2x2') - 1, n_segs=2),
+            make_test_case('vlseg2e8_v_u8mf2x2', vl=1, n_segs=2),
             make_test_case('vlseg2e8_v_u8m1x2', vl=vlmax_of('vlseg2e8_v_u8m1x2'), n_segs=2),
             make_test_case('vlseg2e8_v_u8m1x2', vl=vlmax_of('vlseg2e8_v_u8m1x2') - 1, n_segs=2),
+            make_test_case('vlseg2e8_v_u8m1x2', vl=1, n_segs=2),
             make_test_case('vlseg2e8_v_u8m2x2', vl=vlmax_of('vlseg2e8_v_u8m2x2'), n_segs=2),
             make_test_case('vlseg2e8_v_u8m2x2', vl=vlmax_of('vlseg2e8_v_u8m2x2') - 1, n_segs=2),
+            make_test_case('vlseg2e8_v_u8m2x2', vl=1, n_segs=2),
             make_test_case('vlseg2e8_v_u8m4x2', vl=vlmax_of('vlseg2e8_v_u8m4x2'), n_segs=2),
             make_test_case('vlseg2e8_v_u8m4x2', vl=vlmax_of('vlseg2e8_v_u8m4x2') - 1, n_segs=2),
+            make_test_case('vlseg2e8_v_u8m4x2', vl=1, n_segs=2),
             # Seg 3
             make_test_case('vlseg3e8_v_u8mf4x3', vl=vlmax_of('vlseg3e8_v_u8mf4x3'), n_segs=3),
             make_test_case('vlseg3e8_v_u8mf4x3', vl=vlmax_of('vlseg3e8_v_u8mf4x3') - 1, n_segs=3),
+            make_test_case('vlseg3e8_v_u8mf4x3', vl=1, n_segs=3),
             make_test_case('vlseg3e8_v_u8mf2x3', vl=vlmax_of('vlseg3e8_v_u8mf2x3'), n_segs=3),
             make_test_case('vlseg3e8_v_u8mf2x3', vl=vlmax_of('vlseg3e8_v_u8mf2x3') - 1, n_segs=3),
+            make_test_case('vlseg3e8_v_u8mf2x3', vl=1, n_segs=3),
             make_test_case('vlseg3e8_v_u8m1x3', vl=vlmax_of('vlseg3e8_v_u8m1x3'), n_segs=3),
             make_test_case('vlseg3e8_v_u8m1x3', vl=vlmax_of('vlseg3e8_v_u8m1x3') - 1, n_segs=3),
+            make_test_case('vlseg3e8_v_u8m1x3', vl=1, n_segs=3),
             make_test_case('vlseg3e8_v_u8m2x3', vl=vlmax_of('vlseg3e8_v_u8m2x3'), n_segs=3),
             make_test_case('vlseg3e8_v_u8m2x3', vl=vlmax_of('vlseg3e8_v_u8m2x3') - 1, n_segs=3),
+            make_test_case('vlseg3e8_v_u8m2x3', vl=1, n_segs=3),
             # Seg 4
             make_test_case('vlseg4e8_v_u8mf4x4', vl=vlmax_of('vlseg4e8_v_u8mf4x4'), n_segs=4),
             make_test_case('vlseg4e8_v_u8mf4x4', vl=vlmax_of('vlseg4e8_v_u8mf4x4') - 1, n_segs=4),
+            make_test_case('vlseg4e8_v_u8mf4x4', vl=1, n_segs=4),
             make_test_case('vlseg4e8_v_u8mf2x4', vl=vlmax_of('vlseg4e8_v_u8mf2x4'), n_segs=4),
             make_test_case('vlseg4e8_v_u8mf2x4', vl=vlmax_of('vlseg4e8_v_u8mf2x4') - 1, n_segs=4),
+            make_test_case('vlseg4e8_v_u8mf2x4', vl=1, n_segs=4),
             make_test_case('vlseg4e8_v_u8m1x4', vl=vlmax_of('vlseg4e8_v_u8m1x4'), n_segs=4),
             make_test_case('vlseg4e8_v_u8m1x4', vl=vlmax_of('vlseg4e8_v_u8m1x4') - 1, n_segs=4),
+            make_test_case('vlseg4e8_v_u8m1x4', vl=1, n_segs=4),
             make_test_case('vlseg4e8_v_u8m2x4', vl=vlmax_of('vlseg4e8_v_u8m2x4'), n_segs=4),
             make_test_case('vlseg4e8_v_u8m2x4', vl=vlmax_of('vlseg4e8_v_u8m2x4') - 1, n_segs=4),
+            make_test_case('vlseg4e8_v_u8m2x4', vl=1, n_segs=4),
             # Seg 5
             make_test_case('vlseg5e8_v_u8mf4x5', vl=vlmax_of('vlseg5e8_v_u8mf4x5'), n_segs=5),
             make_test_case('vlseg5e8_v_u8mf4x5', vl=vlmax_of('vlseg5e8_v_u8mf4x5') - 1, n_segs=5),
+            make_test_case('vlseg5e8_v_u8mf4x5', vl=1, n_segs=5),
             make_test_case('vlseg5e8_v_u8mf2x5', vl=vlmax_of('vlseg5e8_v_u8mf2x5'), n_segs=5),
             make_test_case('vlseg5e8_v_u8mf2x5', vl=vlmax_of('vlseg5e8_v_u8mf2x5') - 1, n_segs=5),
+            make_test_case('vlseg5e8_v_u8mf2x5', vl=1, n_segs=5),
             make_test_case('vlseg5e8_v_u8m1x5', vl=vlmax_of('vlseg5e8_v_u8m1x5'), n_segs=5),
             make_test_case('vlseg5e8_v_u8m1x5', vl=vlmax_of('vlseg5e8_v_u8m1x5') - 1, n_segs=5),
+            make_test_case('vlseg5e8_v_u8m1x5', vl=1, n_segs=5),
             # Seg 6
             make_test_case('vlseg6e8_v_u8mf4x6', vl=vlmax_of('vlseg6e8_v_u8mf4x6'), n_segs=6),
             make_test_case('vlseg6e8_v_u8mf4x6', vl=vlmax_of('vlseg6e8_v_u8mf4x6') - 1, n_segs=6),
+            make_test_case('vlseg6e8_v_u8mf4x6', vl=1, n_segs=6),
             make_test_case('vlseg6e8_v_u8mf2x6', vl=vlmax_of('vlseg6e8_v_u8mf2x6'), n_segs=6),
             make_test_case('vlseg6e8_v_u8mf2x6', vl=vlmax_of('vlseg6e8_v_u8mf2x6') - 1, n_segs=6),
+            make_test_case('vlseg6e8_v_u8mf2x6', vl=1, n_segs=6),
             make_test_case('vlseg6e8_v_u8m1x6', vl=vlmax_of('vlseg6e8_v_u8m1x6'), n_segs=6),
             make_test_case('vlseg6e8_v_u8m1x6', vl=vlmax_of('vlseg6e8_v_u8m1x6') - 1, n_segs=6),
+            make_test_case('vlseg6e8_v_u8m1x6', vl=1, n_segs=6),
             # Seg 7
             make_test_case('vlseg7e8_v_u8mf4x7', vl=vlmax_of('vlseg7e8_v_u8mf4x7'), n_segs=7),
             make_test_case('vlseg7e8_v_u8mf4x7', vl=vlmax_of('vlseg7e8_v_u8mf4x7') - 1, n_segs=7),
+            make_test_case('vlseg7e8_v_u8mf4x7', vl=1, n_segs=7),
             make_test_case('vlseg7e8_v_u8mf2x7', vl=vlmax_of('vlseg7e8_v_u8mf2x7'), n_segs=7),
             make_test_case('vlseg7e8_v_u8mf2x7', vl=vlmax_of('vlseg7e8_v_u8mf2x7') - 1, n_segs=7),
+            make_test_case('vlseg7e8_v_u8mf2x7', vl=1, n_segs=7),
             make_test_case('vlseg7e8_v_u8m1x7', vl=vlmax_of('vlseg7e8_v_u8m1x7'), n_segs=7),
             make_test_case('vlseg7e8_v_u8m1x7', vl=vlmax_of('vlseg7e8_v_u8m1x7') - 1, n_segs=7),
+            make_test_case('vlseg7e8_v_u8m1x7', vl=1, n_segs=7),
             # Seg 8
             make_test_case('vlseg8e8_v_u8mf4x8', vl=vlmax_of('vlseg8e8_v_u8mf4x8'), n_segs=8),
             make_test_case('vlseg8e8_v_u8mf4x8', vl=vlmax_of('vlseg8e8_v_u8mf4x8') - 1, n_segs=8),
+            make_test_case('vlseg8e8_v_u8mf4x8', vl=1, n_segs=8),
             make_test_case('vlseg8e8_v_u8mf2x8', vl=vlmax_of('vlseg8e8_v_u8mf2x8'), n_segs=8),
             make_test_case('vlseg8e8_v_u8mf2x8', vl=vlmax_of('vlseg8e8_v_u8mf2x8') - 1, n_segs=8),
+            make_test_case('vlseg8e8_v_u8mf2x8', vl=1, n_segs=8),
             make_test_case('vlseg8e8_v_u8m1x8', vl=vlmax_of('vlseg8e8_v_u8m1x8'), n_segs=8),
             make_test_case('vlseg8e8_v_u8m1x8', vl=vlmax_of('vlseg8e8_v_u8m1x8') - 1, n_segs=8),
+            make_test_case('vlseg8e8_v_u8m1x8', vl=1, n_segs=8),
         ],
-        dtype = np.uint8,
+        dtype=np.uint8,
     )
 
 
 @cocotb.test()
 async def load8_index32(dut):
     """Test vl*xei32_v_u8 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int):
         return {
             'impl': impl,
@@ -1104,9 +1211,9 @@ async def load8_index32(dut):
         }
 
     await vector_load_segmented_indexed(
-        dut = dut,
-        elf_name = 'load8_index32.elf',
-        cases = [
+        dut=dut,
+        elf_name='load8_index32.elf',
+        cases=[
             # Unordered
             make_test_case('vluxei32_v_u8mf4', vl = vlmax_of('vluxei32_v_u8mf4')),
             make_test_case('vluxei32_v_u8mf4', vl = vlmax_of('vluxei32_v_u8mf4') - 1),
@@ -1126,14 +1233,15 @@ async def load8_index32(dut):
             make_test_case('vloxei32_v_u8m2', vl = vlmax_of('vloxei32_v_u8m2')),
             make_test_case('vloxei32_v_u8m2', vl = vlmax_of('vloxei32_v_u8m2') - 1),
         ],
-        dtype = np.uint8,
-        index_dtype = np.uint32,
+        dtype=np.uint8,
+        index_dtype=np.uint32,
     )
 
 
 @cocotb.test()
 async def load8_index32_seg(dut):
     """Test vl*xseg*ei32_v_u8 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int, n_segs: int):
         return {
             'impl': impl,
@@ -1144,9 +1252,9 @@ async def load8_index32_seg(dut):
         }
 
     await vector_load_segmented_indexed(
-        dut = dut,
-        elf_name = 'load8_index32_seg.elf',
-        cases = [
+        dut=dut,
+        elf_name='load8_index32_seg.elf',
+        cases=[
             # Unordered, segment 2
             make_test_case('vluxseg2ei32_v_u8mf4x2', vl=vlmax_of('vluxseg2ei32_v_u8mf4x2'), n_segs=2),
             make_test_case('vluxseg2ei32_v_u8mf4x2', vl=vlmax_of('vluxseg2ei32_v_u8mf4x2') - 1, n_segs=2),
@@ -1258,14 +1366,15 @@ async def load8_index32_seg(dut):
             make_test_case('vloxseg8ei32_v_u8m1x8', vl=vlmax_of('vloxseg8ei32_v_u8m1x8'), n_segs=8),
             make_test_case('vloxseg8ei32_v_u8m1x8', vl=vlmax_of('vloxseg8ei32_v_u8m1x8') - 1, n_segs=8),
         ],
-        dtype = np.uint8,
-        index_dtype = np.uint32,
+        dtype=np.uint8,
+        index_dtype=np.uint32,
     )
 
 
 @cocotb.test()
 async def load16_index8(dut):
     """Test vl*xei8_v_u16 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int):
         return {
             'impl': impl,
@@ -1276,9 +1385,9 @@ async def load16_index8(dut):
         }
 
     await vector_load_segmented_indexed(
-        dut = dut,
-        elf_name = 'load16_index8.elf',
-        cases = [
+        dut=dut,
+        elf_name='load16_index8.elf',
+        cases=[
             # Unordered
             make_test_case('vluxei8_v_u16mf2', vl = vlmax_of('vluxei8_v_u16mf2')),
             make_test_case('vluxei8_v_u16mf2', vl = vlmax_of('vluxei8_v_u16mf2') - 1),
@@ -1302,14 +1411,15 @@ async def load16_index8(dut):
             make_test_case('vloxei8_v_u16m8', vl = vlmax_of('vloxei8_v_u16m8')),
             make_test_case('vloxei8_v_u16m8', vl = vlmax_of('vloxei8_v_u16m8') - 1),
         ],
-        dtype = np.uint16,
-        index_dtype = np.uint8,
+        dtype=np.uint16,
+        index_dtype=np.uint8,
     )
 
 
 @cocotb.test()
 async def load16_index8_seg(dut):
     """Test vl*xseg*ei8_v_u16 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int, n_segs: int):
         return {
             'impl': impl,
@@ -1320,9 +1430,9 @@ async def load16_index8_seg(dut):
         }
 
     await vector_load_segmented_indexed(
-        dut = dut,
-        elf_name = 'load16_index8_seg.elf',
-        cases = [
+        dut=dut,
+        elf_name='load16_index8_seg.elf',
+        cases=[
             # Unordered, segment 2
             make_test_case('vluxseg2ei8_v_u16mf2x2', vl=vlmax_of('vluxseg2ei8_v_u16mf2x2'), n_segs=2),
             make_test_case('vluxseg2ei8_v_u16mf2x2', vl=vlmax_of('vluxseg2ei8_v_u16mf2x2') - 1, n_segs=2),
@@ -1410,14 +1520,15 @@ async def load16_index8_seg(dut):
             make_test_case('vloxseg8ei8_v_u16m1x8', vl=vlmax_of('vloxseg8ei8_v_u16m1x8'), n_segs=8),
             make_test_case('vloxseg8ei8_v_u16m1x8', vl=vlmax_of('vloxseg8ei8_v_u16m1x8') - 1, n_segs=8),
         ],
-        dtype = np.uint16,
-        index_dtype = np.uint8,
+        dtype=np.uint16,
+        index_dtype=np.uint8,
     )
 
 
 @cocotb.test()
 async def load16_index16_seg(dut):
     """Test vl*xseg*ei16_v_u16 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int, n_segs: int):
         return {
             'impl': impl,
@@ -1428,9 +1539,9 @@ async def load16_index16_seg(dut):
         }
 
     await vector_load_segmented_indexed(
-        dut = dut,
-        elf_name = 'load16_index16_seg.elf',
-        cases = [
+        dut=dut,
+        elf_name='load16_index16_seg.elf',
+        cases=[
             # Unordered, segment 2
             make_test_case('vluxseg2ei16_v_u16mf2x2', vl=vlmax_of('vluxseg2ei16_v_u16mf2x2'), n_segs=2),
             make_test_case('vluxseg2ei16_v_u16mf2x2', vl=vlmax_of('vluxseg2ei16_v_u16mf2x2') - 1, n_segs=2),
@@ -1518,14 +1629,15 @@ async def load16_index16_seg(dut):
             make_test_case('vloxseg8ei16_v_u16m1x8', vl=vlmax_of('vloxseg8ei16_v_u16m1x8'), n_segs=8),
             make_test_case('vloxseg8ei16_v_u16m1x8', vl=vlmax_of('vloxseg8ei16_v_u16m1x8') - 1, n_segs=8),
         ],
-        dtype = np.uint16,
-        index_dtype = np.uint16,
+        dtype=np.uint16,
+        index_dtype=np.uint16,
     )
 
 
 @cocotb.test()
 async def load16_index32_seg(dut):
     """Test vl*xseg*ei32_v_u16 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int, n_segs: int):
         return {
             'impl': impl,
@@ -1536,9 +1648,9 @@ async def load16_index32_seg(dut):
         }
 
     await vector_load_segmented_indexed(
-        dut = dut,
-        elf_name = 'load16_index32_seg.elf',
-        cases = [
+        dut=dut,
+        elf_name='load16_index32_seg.elf',
+        cases=[
             # Unordered, segment 2
             make_test_case('vluxseg2ei32_v_u16mf2x2', vl=vlmax_of('vluxseg2ei32_v_u16mf2x2'), n_segs=2),
             make_test_case('vluxseg2ei32_v_u16mf2x2', vl=vlmax_of('vluxseg2ei32_v_u16mf2x2') - 1, n_segs=2),
@@ -1626,80 +1738,106 @@ async def load16_index32_seg(dut):
             make_test_case('vloxseg8ei32_v_u16m1x8', vl=vlmax_of('vloxseg8ei32_v_u16m1x8'), n_segs=8),
             make_test_case('vloxseg8ei32_v_u16m1x8', vl=vlmax_of('vloxseg8ei32_v_u16m1x8') - 1, n_segs=8),
         ],
-        dtype = np.uint16,
-        index_dtype = np.uint32,
+        dtype=np.uint16,
+        index_dtype=np.uint32,
     )
 
 
 @cocotb.test()
 async def load16_seg_unit(dut):
     """Test vlseg*e16 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int, n_segs: int):
         return {
-            'impl': impl,
-            'vl': vl,
-            'in_size': vl * n_segs * 2,
-            'out_size': vl * n_segs * 2,
-            'pattern':[
+            'impl':
+            impl,
+            'vl':
+            vl,
+            'in_size':
+            vl * n_segs * 2,
+            'out_size':
+            vl * n_segs * 2,
+            'pattern': [
                 elem * n_segs + seg
-                for seg in range(n_segs) for elem in range(vl)]
+                for seg in range(n_segs)
+                for elem in range(vl)
+            ]
         }
 
     await vector_load_store_v2(
-        dut = dut,
-        elf_name = 'load16_seg_unit.elf',
-        cases = [
+        dut=dut,
+        elf_name='load16_seg_unit.elf',
+        cases=[
             # Seg 2
             make_test_case('vlseg2e16_v_u16mf2x2', vl=vlmax_of('vlseg2e16_v_u16mf2x2'), n_segs=2),
             make_test_case('vlseg2e16_v_u16mf2x2', vl=vlmax_of('vlseg2e16_v_u16mf2x2') - 1, n_segs=2),
+            make_test_case('vlseg2e16_v_u16mf2x2', vl=1, n_segs=2),
             make_test_case('vlseg2e16_v_u16m1x2', vl=vlmax_of('vlseg2e16_v_u16m1x2'), n_segs=2),
             make_test_case('vlseg2e16_v_u16m1x2', vl=vlmax_of('vlseg2e16_v_u16m1x2') - 1, n_segs=2),
+            make_test_case('vlseg2e16_v_u16m1x2', vl=1, n_segs=2),
             make_test_case('vlseg2e16_v_u16m2x2', vl=vlmax_of('vlseg2e16_v_u16m2x2'), n_segs=2),
             make_test_case('vlseg2e16_v_u16m2x2', vl=vlmax_of('vlseg2e16_v_u16m2x2') - 1, n_segs=2),
+            make_test_case('vlseg2e16_v_u16m2x2', vl=1, n_segs=2),
             make_test_case('vlseg2e16_v_u16m4x2', vl=vlmax_of('vlseg2e16_v_u16m4x2'), n_segs=2),
             make_test_case('vlseg2e16_v_u16m4x2', vl=vlmax_of('vlseg2e16_v_u16m4x2') - 1, n_segs=2),
+            make_test_case('vlseg2e16_v_u16m4x2', vl=1, n_segs=2),
             # Seg 3
             make_test_case('vlseg3e16_v_u16mf2x3', vl=vlmax_of('vlseg3e16_v_u16mf2x3'), n_segs=3),
             make_test_case('vlseg3e16_v_u16mf2x3', vl=vlmax_of('vlseg3e16_v_u16mf2x3') - 1, n_segs=3),
+            make_test_case('vlseg3e16_v_u16mf2x3', vl=1, n_segs=3),
             make_test_case('vlseg3e16_v_u16m1x3', vl=vlmax_of('vlseg3e16_v_u16m1x3'), n_segs=3),
             make_test_case('vlseg3e16_v_u16m1x3', vl=vlmax_of('vlseg3e16_v_u16m1x3') - 1, n_segs=3),
+            make_test_case('vlseg3e16_v_u16m1x3', vl=1, n_segs=3),
             make_test_case('vlseg3e16_v_u16m2x3', vl=vlmax_of('vlseg3e16_v_u16m2x3'), n_segs=3),
             make_test_case('vlseg3e16_v_u16m2x3', vl=vlmax_of('vlseg3e16_v_u16m2x3') - 1, n_segs=3),
+            make_test_case('vlseg3e16_v_u16m2x3', vl=1, n_segs=3),
             # Seg 4
             make_test_case('vlseg4e16_v_u16mf2x4', vl=vlmax_of('vlseg4e16_v_u16mf2x4'), n_segs=4),
             make_test_case('vlseg4e16_v_u16mf2x4', vl=vlmax_of('vlseg4e16_v_u16mf2x4') - 1, n_segs=4),
+            make_test_case('vlseg4e16_v_u16mf2x4', vl=1, n_segs=4),
             make_test_case('vlseg4e16_v_u16m1x4', vl=vlmax_of('vlseg4e16_v_u16m1x4'), n_segs=4),
             make_test_case('vlseg4e16_v_u16m1x4', vl=vlmax_of('vlseg4e16_v_u16m1x4') - 1, n_segs=4),
+            make_test_case('vlseg4e16_v_u16m1x4', vl=1, n_segs=4),
             make_test_case('vlseg4e16_v_u16m2x4', vl=vlmax_of('vlseg4e16_v_u16m2x4'), n_segs=4),
             make_test_case('vlseg4e16_v_u16m2x4', vl=vlmax_of('vlseg4e16_v_u16m2x4') - 1, n_segs=4),
+            make_test_case('vlseg4e16_v_u16m2x4', vl=1, n_segs=4),
             # Seg 5
             make_test_case('vlseg5e16_v_u16mf2x5', vl=vlmax_of('vlseg5e16_v_u16mf2x5'), n_segs=5),
             make_test_case('vlseg5e16_v_u16mf2x5', vl=vlmax_of('vlseg5e16_v_u16mf2x5') - 1, n_segs=5),
+            make_test_case('vlseg5e16_v_u16mf2x5', vl=1, n_segs=5),
             make_test_case('vlseg5e16_v_u16m1x5', vl=vlmax_of('vlseg5e16_v_u16m1x5'), n_segs=5),
             make_test_case('vlseg5e16_v_u16m1x5', vl=vlmax_of('vlseg5e16_v_u16m1x5') - 1, n_segs=5),
+            make_test_case('vlseg5e16_v_u16m1x5', vl=1, n_segs=5),
             # Seg 6
             make_test_case('vlseg6e16_v_u16mf2x6', vl=vlmax_of('vlseg6e16_v_u16mf2x6'), n_segs=6),
             make_test_case('vlseg6e16_v_u16mf2x6', vl=vlmax_of('vlseg6e16_v_u16mf2x6') - 1, n_segs=6),
+            make_test_case('vlseg6e16_v_u16mf2x6', vl=1, n_segs=6),
             make_test_case('vlseg6e16_v_u16m1x6', vl=vlmax_of('vlseg6e16_v_u16m1x6'), n_segs=6),
             make_test_case('vlseg6e16_v_u16m1x6', vl=vlmax_of('vlseg6e16_v_u16m1x6') - 1, n_segs=6),
+            make_test_case('vlseg6e16_v_u16m1x6', vl=1, n_segs=6),
             # Seg 7
             make_test_case('vlseg7e16_v_u16mf2x7', vl=vlmax_of('vlseg7e16_v_u16mf2x7'), n_segs=7),
             make_test_case('vlseg7e16_v_u16mf2x7', vl=vlmax_of('vlseg7e16_v_u16mf2x7') - 1, n_segs=7),
+            make_test_case('vlseg7e16_v_u16mf2x7', vl=1, n_segs=7),
             make_test_case('vlseg7e16_v_u16m1x7', vl=vlmax_of('vlseg7e16_v_u16m1x7'), n_segs=7),
             make_test_case('vlseg7e16_v_u16m1x7', vl=vlmax_of('vlseg7e16_v_u16m1x7') - 1, n_segs=7),
+            make_test_case('vlseg7e16_v_u16m1x7', vl=1, n_segs=7),
             # Seg 8
             make_test_case('vlseg8e16_v_u16mf2x8', vl=vlmax_of('vlseg8e16_v_u16mf2x8'), n_segs=8),
             make_test_case('vlseg8e16_v_u16mf2x8', vl=vlmax_of('vlseg8e16_v_u16mf2x8') - 1, n_segs=8),
+            make_test_case('vlseg8e16_v_u16mf2x8', vl=1, n_segs=8),
             make_test_case('vlseg8e16_v_u16m1x8', vl=vlmax_of('vlseg8e16_v_u16m1x8'), n_segs=8),
             make_test_case('vlseg8e16_v_u16m1x8', vl=vlmax_of('vlseg8e16_v_u16m1x8') - 1, n_segs=8),
+            make_test_case('vlseg8e16_v_u16m1x8', vl=1, n_segs=8),
         ],
-        dtype = np.uint16,
+        dtype=np.uint16,
     )
 
 
 @cocotb.test()
 async def load32_index8(dut):
     """Test vl*xei8_v_u32 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int):
         return {
             'impl': impl,
@@ -1710,9 +1848,9 @@ async def load32_index8(dut):
         }
 
     await vector_load_segmented_indexed(
-        dut = dut,
-        elf_name = 'load32_index8.elf',
-        cases = [
+        dut=dut,
+        elf_name='load32_index8.elf',
+        cases=[
             # Unordered
             make_test_case('vluxei8_v_u32m1', vl = vlmax_of('vluxei8_v_u32m1')),
             make_test_case('vluxei8_v_u32m1', vl = vlmax_of('vluxei8_v_u32m1') - 1),
@@ -1732,13 +1870,15 @@ async def load32_index8(dut):
             make_test_case('vloxei8_v_u32m8', vl = vlmax_of('vloxei8_v_u32m8')),
             make_test_case('vloxei8_v_u32m8', vl = vlmax_of('vloxei8_v_u32m8') - 1),
         ],
-        dtype = np.uint32,
-        index_dtype = np.uint8,
+        dtype=np.uint32,
+        index_dtype=np.uint8,
     )
+
 
 @cocotb.test()
 async def load32_index8_seg(dut):
     """Test vl*xseg*ei32_v_u32 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int, n_segs: int):
         return {
             'impl': impl,
@@ -1749,9 +1889,9 @@ async def load32_index8_seg(dut):
         }
 
     await vector_load_segmented_indexed(
-        dut = dut,
-        elf_name = 'load32_index8_seg.elf',
-        cases = [
+        dut=dut,
+        elf_name='load32_index8_seg.elf',
+        cases=[
             # Unordered, segment 2
             make_test_case('vluxseg2ei8_v_u32m1x2', vl=vlmax_of('vluxseg2ei8_v_u32m1x2'), n_segs=2),
             make_test_case('vluxseg2ei8_v_u32m1x2', vl=vlmax_of('vluxseg2ei8_v_u32m1x2') - 1, n_segs=2),
@@ -1811,13 +1951,15 @@ async def load32_index8_seg(dut):
             make_test_case('vloxseg8ei8_v_u32m1x8', vl=vlmax_of('vloxseg8ei8_v_u32m1x8'), n_segs=8),
             make_test_case('vloxseg8ei8_v_u32m1x8', vl=vlmax_of('vloxseg8ei8_v_u32m1x8') - 1, n_segs=8),
         ],
-        dtype = np.uint32,
-        index_dtype = np.uint8,
+        dtype=np.uint32,
+        index_dtype=np.uint8,
     )
+
 
 @cocotb.test()
 async def load32_index16_seg(dut):
     """Test vl*xseg*ei32_v_u32 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int, n_segs: int):
         return {
             'impl': impl,
@@ -1828,9 +1970,9 @@ async def load32_index16_seg(dut):
         }
 
     await vector_load_segmented_indexed(
-        dut = dut,
-        elf_name = 'load32_index16_seg.elf',
-        cases = [
+        dut=dut,
+        elf_name='load32_index16_seg.elf',
+        cases=[
             # Unordered, segment 2
             make_test_case('vluxseg2ei16_v_u32m1x2', vl=vlmax_of('vluxseg2ei16_v_u32m1x2'), n_segs=2),
             make_test_case('vluxseg2ei16_v_u32m1x2', vl=vlmax_of('vluxseg2ei16_v_u32m1x2') - 1, n_segs=2),
@@ -1886,15 +2028,15 @@ async def load32_index16_seg(dut):
             make_test_case('vloxseg8ei16_v_u32m1x8', vl=vlmax_of('vloxseg8ei16_v_u32m1x8'), n_segs=8),
             make_test_case('vloxseg8ei16_v_u32m1x8', vl=vlmax_of('vloxseg8ei16_v_u32m1x8') - 1, n_segs=8),
         ],
-        dtype = np.uint32,
-        index_dtype = np.uint16,
+        dtype=np.uint32,
+        index_dtype=np.uint16,
     )
-
 
 
 @cocotb.test()
 async def load32_index32_seg(dut):
     """Test vl*xseg*ei32_v_u32 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int, n_segs: int):
         return {
             'impl': impl,
@@ -1905,9 +2047,9 @@ async def load32_index32_seg(dut):
         }
 
     await vector_load_segmented_indexed(
-        dut = dut,
-        elf_name = 'load32_index32_seg.elf',
-        cases = [
+        dut=dut,
+        elf_name='load32_index32_seg.elf',
+        cases=[
             # Unordered, segment 2
             make_test_case('vluxseg2ei32_v_u32m1x2', vl=vlmax_of('vluxseg2ei32_v_u32m1x2'), n_segs=2),
             make_test_case('vluxseg2ei32_v_u32m1x2', vl=vlmax_of('vluxseg2ei32_v_u32m1x2') - 1, n_segs=2),
@@ -1967,60 +2109,78 @@ async def load32_index32_seg(dut):
             make_test_case('vloxseg8ei32_v_u32m1x8', vl=vlmax_of('vloxseg8ei32_v_u32m1x8'), n_segs=8),
             make_test_case('vloxseg8ei32_v_u32m1x8', vl=vlmax_of('vloxseg8ei32_v_u32m1x8') - 1, n_segs=8),
         ],
-        dtype = np.uint32,
-        index_dtype = np.uint32,
+        dtype=np.uint32,
+        index_dtype=np.uint32,
     )
 
 
 @cocotb.test()
 async def load32_seg_unit(dut):
     """Test vlseg*e32 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int, n_segs: int):
         return {
-            'impl': impl,
-            'vl': vl,
-            'in_size': vl * n_segs * 2,
-            'out_size': vl * n_segs * 2,
-            'pattern':[
+            'impl':
+            impl,
+            'vl':
+            vl,
+            'in_size':
+            vl * n_segs * 2,
+            'out_size':
+            vl * n_segs * 2,
+            'pattern': [
                 elem * n_segs + seg
-                for seg in range(n_segs) for elem in range(vl)]
+                for seg in range(n_segs)
+                for elem in range(vl)
+            ]
         }
 
     await vector_load_store_v2(
-        dut = dut,
-        elf_name = 'load32_seg_unit.elf',
-        cases = [
+        dut=dut,
+        elf_name='load32_seg_unit.elf',
+        cases=[
             # Seg 2
             make_test_case('vlseg2e32_v_u32m1x2', vl=vlmax_of('vlseg2e32_v_u32m1x2'), n_segs=2),
             make_test_case('vlseg2e32_v_u32m1x2', vl=vlmax_of('vlseg2e32_v_u32m1x2') - 1, n_segs=2),
+            make_test_case('vlseg2e32_v_u32m1x2', vl=1, n_segs=2),
             make_test_case('vlseg2e32_v_u32m2x2', vl=vlmax_of('vlseg2e32_v_u32m2x2'), n_segs=2),
             make_test_case('vlseg2e32_v_u32m2x2', vl=vlmax_of('vlseg2e32_v_u32m2x2') - 1, n_segs=2),
+            make_test_case('vlseg2e32_v_u32m2x2', vl=1, n_segs=2),
             make_test_case('vlseg2e32_v_u32m4x2', vl=vlmax_of('vlseg2e32_v_u32m4x2'), n_segs=2),
             make_test_case('vlseg2e32_v_u32m4x2', vl=vlmax_of('vlseg2e32_v_u32m4x2') - 1, n_segs=2),
+            make_test_case('vlseg2e32_v_u32m4x2', vl=1, n_segs=2),
             # Seg 3
             make_test_case('vlseg3e32_v_u32m1x3', vl=vlmax_of('vlseg3e32_v_u32m1x3'), n_segs=3),
             make_test_case('vlseg3e32_v_u32m1x3', vl=vlmax_of('vlseg3e32_v_u32m1x3') - 1, n_segs=3),
+            make_test_case('vlseg3e32_v_u32m1x3', vl=1, n_segs=3),
             make_test_case('vlseg3e32_v_u32m2x3', vl=vlmax_of('vlseg3e32_v_u32m2x3'), n_segs=3),
             make_test_case('vlseg3e32_v_u32m2x3', vl=vlmax_of('vlseg3e32_v_u32m2x3') - 1, n_segs=3),
+            make_test_case('vlseg3e32_v_u32m2x3', vl=1, n_segs=3),
             # Seg 4
             make_test_case('vlseg4e32_v_u32m1x4', vl=vlmax_of('vlseg4e32_v_u32m1x4'), n_segs=4),
             make_test_case('vlseg4e32_v_u32m1x4', vl=vlmax_of('vlseg4e32_v_u32m1x4') - 1, n_segs=4),
+            make_test_case('vlseg4e32_v_u32m1x4', vl=1, n_segs=4),
             make_test_case('vlseg4e32_v_u32m2x4', vl=vlmax_of('vlseg4e32_v_u32m2x4'), n_segs=4),
             make_test_case('vlseg4e32_v_u32m2x4', vl=vlmax_of('vlseg4e32_v_u32m2x4') - 1, n_segs=4),
+            make_test_case('vlseg4e32_v_u32m2x4', vl=1, n_segs=4),
             # Seg 5
             make_test_case('vlseg5e32_v_u32m1x5', vl=vlmax_of('vlseg5e32_v_u32m1x5'), n_segs=5),
             make_test_case('vlseg5e32_v_u32m1x5', vl=vlmax_of('vlseg5e32_v_u32m1x5') - 1, n_segs=5),
+            make_test_case('vlseg5e32_v_u32m1x5', vl=1, n_segs=5),
             # Seg 6
             make_test_case('vlseg6e32_v_u32m1x6', vl=vlmax_of('vlseg6e32_v_u32m1x6'), n_segs=6),
             make_test_case('vlseg6e32_v_u32m1x6', vl=vlmax_of('vlseg6e32_v_u32m1x6') - 1, n_segs=6),
+            make_test_case('vlseg6e32_v_u32m1x6', vl=1, n_segs=6),
             # Seg 7
             make_test_case('vlseg7e32_v_u32m1x7', vl=vlmax_of('vlseg7e32_v_u32m1x7'), n_segs=7),
             make_test_case('vlseg7e32_v_u32m1x7', vl=vlmax_of('vlseg7e32_v_u32m1x7') - 1, n_segs=7),
+            make_test_case('vlseg7e32_v_u32m1x7', vl=1, n_segs=7),
             # Seg 8
             make_test_case('vlseg8e32_v_u32m1x8', vl=vlmax_of('vlseg8e32_v_u32m1x8'), n_segs=8),
             make_test_case('vlseg8e32_v_u32m1x8', vl=vlmax_of('vlseg8e32_v_u32m1x8') - 1, n_segs=8),
+            make_test_case('vlseg8e32_v_u32m1x8', vl=1, n_segs=8),
         ],
-        dtype = np.uint32,
+        dtype=np.uint32,
     )
 
 
@@ -2057,6 +2217,7 @@ async def load16_segment2_stride6_m1(dut):
 @cocotb.test()
 async def store8_index8(dut):
     """Test vs*xei8_v_u8 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int):
         return {
             'impl': impl,
@@ -2066,9 +2227,9 @@ async def store8_index8(dut):
         }
 
     await vector_store_segmented_indexed(
-        dut = dut,
-        elf_name = 'store8_index8.elf',
-        cases = [
+        dut=dut,
+        elf_name='store8_index8.elf',
+        cases=[
             # Unordered
             make_test_case('vsuxei8_v_u8mf4', vl = vlmax_of('vsuxei8_v_u8mf4')),
             make_test_case('vsuxei8_v_u8mf4', vl = vlmax_of('vsuxei8_v_u8mf4') - 1),
@@ -2096,14 +2257,15 @@ async def store8_index8(dut):
             make_test_case('vsoxei8_v_u8m8', vl = vlmax_of('vsoxei8_v_u8m8')),
             make_test_case('vsoxei8_v_u8m8', vl = vlmax_of('vsoxei8_v_u8m8') - 1),
         ],
-        data_dtype = np.uint8,
-        index_dtype = np.uint8,
+        data_dtype=np.uint8,
+        index_dtype=np.uint8,
     )
 
 
 @cocotb.test()
 async def store8_index8_seg(dut):
     """Test vs*xseg*ei8_v_u8 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int, segs: int):
         return {
             'impl': impl,
@@ -2113,9 +2275,9 @@ async def store8_index8_seg(dut):
         }
 
     await vector_store_segmented_indexed(
-        dut = dut,
-        elf_name = 'store8_index8_seg.elf',
-        cases = [
+        dut=dut,
+        elf_name='store8_index8_seg.elf',
+        cases=[
             # Unordered, segment 2
             make_test_case('vsuxseg2ei8_v_u8mf4x2', vl = vlmax_of('vsuxseg2ei8_v_u8mf4x2'), segs = 2),
             make_test_case('vsuxseg2ei8_v_u8mf4x2', vl = vlmax_of('vsuxseg2ei8_v_u8mf4x2') - 1, segs = 2),
@@ -2231,14 +2393,15 @@ async def store8_index8_seg(dut):
             make_test_case('vsoxseg8ei8_v_u8m1x8', vl = vlmax_of('vsoxseg8ei8_v_u8m1x8'), segs = 8),
             make_test_case('vsoxseg8ei8_v_u8m1x8', vl = vlmax_of('vsoxseg8ei8_v_u8m1x8') - 1, segs = 8),
         ],
-        data_dtype = np.uint8,
-        index_dtype = np.uint8,
+        data_dtype=np.uint8,
+        index_dtype=np.uint8,
     )
 
 
 @cocotb.test()
 async def store8_index16(dut):
     """Test vs*xei16_v_u8 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int):
         return {
             'impl': impl,
@@ -2248,9 +2411,9 @@ async def store8_index16(dut):
         }
 
     await vector_store_segmented_indexed(
-        dut = dut,
-        elf_name = 'store8_index16.elf',
-        cases = [
+        dut=dut,
+        elf_name='store8_index16.elf',
+        cases=[
             # Unordered
             make_test_case('vsuxei16_v_u8mf4', vl = vlmax_of('vsuxei16_v_u8mf4')),
             make_test_case('vsuxei16_v_u8mf4', vl = vlmax_of('vsuxei16_v_u8mf4') - 1),
@@ -2274,14 +2437,15 @@ async def store8_index16(dut):
             make_test_case('vsoxei16_v_u8m4', vl = vlmax_of('vsoxei16_v_u8m4')),
             make_test_case('vsoxei16_v_u8m4', vl = vlmax_of('vsoxei16_v_u8m4') - 1),
         ],
-        data_dtype = np.uint8,
-        index_dtype = np.uint16,
+        data_dtype=np.uint8,
+        index_dtype=np.uint16,
     )
 
 
 @cocotb.test()
 async def store8_index32(dut):
     """Test vs*xei32_v_u8 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int):
         return {
             'impl': impl,
@@ -2291,9 +2455,9 @@ async def store8_index32(dut):
         }
 
     await vector_store_segmented_indexed(
-        dut = dut,
-        elf_name = 'store8_index32.elf',
-        cases = [
+        dut=dut,
+        elf_name='store8_index32.elf',
+        cases=[
             # Unordered
             make_test_case('vsuxei32_v_u8mf4', vl = vlmax_of('vsuxei32_v_u8mf4')),
             make_test_case('vsuxei32_v_u8mf4', vl = vlmax_of('vsuxei32_v_u8mf4') - 1),
@@ -2313,14 +2477,15 @@ async def store8_index32(dut):
             make_test_case('vsoxei32_v_u8m2', vl = vlmax_of('vsoxei32_v_u8m2')),
             make_test_case('vsoxei32_v_u8m2', vl = vlmax_of('vsoxei32_v_u8m2') - 1),
         ],
-        data_dtype = np.uint8,
-        index_dtype = np.uint32,
+        data_dtype=np.uint8,
+        index_dtype=np.uint32,
     )
 
 
 @cocotb.test()
 async def store16_index8(dut):
     """Test vs*xei8_v_u16 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int):
         return {
             'impl': impl,
@@ -2330,9 +2495,9 @@ async def store16_index8(dut):
         }
 
     await vector_store_segmented_indexed(
-        dut = dut,
-        elf_name = 'store16_index8.elf',
-        cases = [
+        dut=dut,
+        elf_name='store16_index8.elf',
+        cases=[
             # Unordered
             make_test_case('vsuxei8_v_u16mf2', vl = vlmax_of('vsuxei8_v_u16mf2')),
             make_test_case('vsuxei8_v_u16mf2', vl = vlmax_of('vsuxei8_v_u16mf2') - 1),
@@ -2356,14 +2521,15 @@ async def store16_index8(dut):
             make_test_case('vsoxei8_v_u16m8', vl = vlmax_of('vsoxei8_v_u16m8')),
             make_test_case('vsoxei8_v_u16m8', vl = vlmax_of('vsoxei8_v_u16m8') - 1),
         ],
-        data_dtype = np.uint16,
-        index_dtype = np.uint8,
+        data_dtype=np.uint16,
+        index_dtype=np.uint8,
     )
 
 
 @cocotb.test()
 async def store16_index16(dut):
     """Test vs*xei16_v_u16 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int):
         return {
             'impl': impl,
@@ -2373,9 +2539,9 @@ async def store16_index16(dut):
         }
 
     await vector_store_segmented_indexed(
-        dut = dut,
-        elf_name = 'store16_index16.elf',
-        cases = [
+        dut=dut,
+        elf_name='store16_index16.elf',
+        cases=[
             # Unordered
             make_test_case('vsuxei16_v_u16mf2', vl = vlmax_of('vsuxei16_v_u16mf2')),
             make_test_case('vsuxei16_v_u16mf2', vl = vlmax_of('vsuxei16_v_u16mf2') - 1),
@@ -2399,14 +2565,15 @@ async def store16_index16(dut):
             make_test_case('vsoxei16_v_u16m8', vl = vlmax_of('vsoxei16_v_u16m8')),
             make_test_case('vsoxei16_v_u16m8', vl = vlmax_of('vsoxei16_v_u16m8') - 1),
         ],
-        data_dtype = np.uint16,
-        index_dtype = np.uint16,
+        data_dtype=np.uint16,
+        index_dtype=np.uint16,
     )
 
 
 @cocotb.test()
 async def store16_index32(dut):
     """Test vs*xei32_v_u16 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int):
         return {
             'impl': impl,
@@ -2416,9 +2583,9 @@ async def store16_index32(dut):
         }
 
     await vector_store_segmented_indexed(
-        dut = dut,
-        elf_name = 'store16_index32.elf',
-        cases = [
+        dut=dut,
+        elf_name='store16_index32.elf',
+        cases=[
             # Unordered
             make_test_case('vsuxei32_v_u16mf2', vl = vlmax_of('vsuxei32_v_u16mf2')),
             make_test_case('vsuxei32_v_u16mf2', vl = vlmax_of('vsuxei32_v_u16mf2') - 1),
@@ -2438,14 +2605,15 @@ async def store16_index32(dut):
             make_test_case('vsoxei32_v_u16m4', vl = vlmax_of('vsoxei32_v_u16m4')),
             make_test_case('vsoxei32_v_u16m4', vl = vlmax_of('vsoxei32_v_u16m4') - 1),
         ],
-        data_dtype = np.uint16,
-        index_dtype = np.uint32,
+        data_dtype=np.uint16,
+        index_dtype=np.uint32,
     )
 
 
 @cocotb.test()
 async def store32_index8(dut):
     """Test vs*xei8_v_u32 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int):
         return {
             'impl': impl,
@@ -2455,9 +2623,9 @@ async def store32_index8(dut):
         }
 
     await vector_store_segmented_indexed(
-        dut = dut,
-        elf_name = 'store32_index8.elf',
-        cases = [
+        dut=dut,
+        elf_name='store32_index8.elf',
+        cases=[
             # Unordered
             make_test_case('vsuxei8_v_u32m1', vl = vlmax_of('vsuxei8_v_u32m1')),
             make_test_case('vsuxei8_v_u32m1', vl = vlmax_of('vsuxei8_v_u32m1') - 1),
@@ -2477,14 +2645,15 @@ async def store32_index8(dut):
             make_test_case('vsoxei8_v_u32m8', vl = vlmax_of('vsoxei8_v_u32m8')),
             make_test_case('vsoxei8_v_u32m8', vl = vlmax_of('vsoxei8_v_u32m8') - 1),
         ],
-        data_dtype = np.uint32,
-        index_dtype = np.uint8,
+        data_dtype=np.uint32,
+        index_dtype=np.uint8,
     )
 
 
 @cocotb.test()
 async def store32_index16(dut):
     """Test vs*xei16_v_u32 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int):
         return {
             'impl': impl,
@@ -2494,9 +2663,9 @@ async def store32_index16(dut):
         }
 
     await vector_store_segmented_indexed(
-        dut = dut,
-        elf_name = 'store32_index16.elf',
-        cases = [
+        dut=dut,
+        elf_name='store32_index16.elf',
+        cases=[
             # Unordered
             make_test_case('vsuxei16_v_u32m1', vl = vlmax_of('vsuxei16_v_u32m1')),
             make_test_case('vsuxei16_v_u32m1', vl = vlmax_of('vsuxei16_v_u32m1') - 1),
@@ -2516,14 +2685,15 @@ async def store32_index16(dut):
             make_test_case('vsoxei16_v_u32m8', vl = vlmax_of('vsoxei16_v_u32m8')),
             make_test_case('vsoxei16_v_u32m8', vl = vlmax_of('vsoxei16_v_u32m8') - 1),
         ],
-        data_dtype = np.uint32,
-        index_dtype = np.uint16,
+        data_dtype=np.uint32,
+        index_dtype=np.uint16,
     )
 
 
 @cocotb.test()
 async def store32_index32(dut):
     """Test vs*xei32_v_u32 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int):
         return {
             'impl': impl,
@@ -2533,9 +2703,9 @@ async def store32_index32(dut):
         }
 
     await vector_store_segmented_indexed(
-        dut = dut,
-        elf_name = 'store32_index32.elf',
-        cases = [
+        dut=dut,
+        elf_name='store32_index32.elf',
+        cases=[
             # Unordered
             make_test_case('vsuxei32_v_u32m1', vl = vlmax_of('vsuxei32_v_u32m1')),
             make_test_case('vsuxei32_v_u32m1', vl = vlmax_of('vsuxei32_v_u32m1') - 1),
@@ -2555,206 +2725,495 @@ async def store32_index32(dut):
             make_test_case('vsoxei32_v_u32m8', vl = vlmax_of('vsoxei32_v_u32m8')),
             make_test_case('vsoxei32_v_u32m8', vl = vlmax_of('vsoxei32_v_u32m8') - 1),
         ],
-        data_dtype = np.uint32,
-        index_dtype = np.uint32,
+        data_dtype=np.uint32,
+        index_dtype=np.uint32,
     )
 
 
 @cocotb.test()
 async def store8_seg_unit(dut):
     """Test vsseg*e8 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int, n_segs: int):
         return {
-            'impl': impl,
-            'vl': vl,
-            'in_size': vl * n_segs * 2,
-            'out_size': vl * n_segs * 2,
-            'pattern': [
-                seg * vl + elem
-                for elem in range(vl) for seg in range(n_segs)]
+            'impl':
+            impl,
+            'vl':
+            vl,
+            'in_size':
+            vl * n_segs * 2,
+            'out_size':
+            vl * n_segs * 2,
+            'pattern':
+            [seg * vl + elem for elem in range(vl) for seg in range(n_segs)]
         }
 
     await vector_load_store_v2(
-        dut = dut,
-        elf_name = 'store8_seg_unit.elf',
-        cases = [
+        dut=dut,
+        elf_name='store8_seg_unit.elf',
+        cases=[
             # Seg 2
             make_test_case('vsseg2e8_v_u8mf4x2', vl=vlmax_of('vsseg2e8_v_u8mf4x2'), n_segs=2),
             make_test_case('vsseg2e8_v_u8mf4x2', vl=vlmax_of('vsseg2e8_v_u8mf4x2') - 1, n_segs=2),
+            make_test_case('vsseg2e8_v_u8mf4x2', vl=1, n_segs=2),
             make_test_case('vsseg2e8_v_u8mf2x2', vl=vlmax_of('vsseg2e8_v_u8mf2x2'), n_segs=2),
             make_test_case('vsseg2e8_v_u8mf2x2', vl=vlmax_of('vsseg2e8_v_u8mf2x2') - 1, n_segs=2),
+            make_test_case('vsseg2e8_v_u8mf2x2', vl=1, n_segs=2),
             make_test_case('vsseg2e8_v_u8m1x2', vl=vlmax_of('vsseg2e8_v_u8m1x2'), n_segs=2),
             make_test_case('vsseg2e8_v_u8m1x2', vl=vlmax_of('vsseg2e8_v_u8m1x2') - 1, n_segs=2),
+            make_test_case('vsseg2e8_v_u8m1x2', vl=1, n_segs=2),
             make_test_case('vsseg2e8_v_u8m2x2', vl=vlmax_of('vsseg2e8_v_u8m2x2'), n_segs=2),
             make_test_case('vsseg2e8_v_u8m2x2', vl=vlmax_of('vsseg2e8_v_u8m2x2') - 1, n_segs=2),
+            make_test_case('vsseg2e8_v_u8m2x2', vl=1, n_segs=2),
             make_test_case('vsseg2e8_v_u8m4x2', vl=vlmax_of('vsseg2e8_v_u8m4x2'), n_segs=2),
             make_test_case('vsseg2e8_v_u8m4x2', vl=vlmax_of('vsseg2e8_v_u8m4x2') - 1, n_segs=2),
+            make_test_case('vsseg2e8_v_u8m4x2', vl=1, n_segs=2),
             # Seg 3
             make_test_case('vsseg3e8_v_u8mf4x3', vl=vlmax_of('vsseg3e8_v_u8mf4x3'), n_segs=3),
             make_test_case('vsseg3e8_v_u8mf4x3', vl=vlmax_of('vsseg3e8_v_u8mf4x3') - 1, n_segs=3),
+            make_test_case('vsseg3e8_v_u8mf4x3', vl=1, n_segs=3),
             make_test_case('vsseg3e8_v_u8mf2x3', vl=vlmax_of('vsseg3e8_v_u8mf2x3'), n_segs=3),
             make_test_case('vsseg3e8_v_u8mf2x3', vl=vlmax_of('vsseg3e8_v_u8mf2x3') - 1, n_segs=3),
+            make_test_case('vsseg3e8_v_u8mf2x3', vl=1, n_segs=3),
             make_test_case('vsseg3e8_v_u8m1x3', vl=vlmax_of('vsseg3e8_v_u8m1x3'), n_segs=3),
             make_test_case('vsseg3e8_v_u8m1x3', vl=vlmax_of('vsseg3e8_v_u8m1x3') - 1, n_segs=3),
+            make_test_case('vsseg3e8_v_u8m1x3', vl=1, n_segs=3),
             make_test_case('vsseg3e8_v_u8m2x3', vl=vlmax_of('vsseg3e8_v_u8m2x3'), n_segs=3),
             make_test_case('vsseg3e8_v_u8m2x3', vl=vlmax_of('vsseg3e8_v_u8m2x3') - 1, n_segs=3),
+            make_test_case('vsseg3e8_v_u8m2x3', vl=1, n_segs=3),
             # Seg 4
             make_test_case('vsseg4e8_v_u8mf4x4', vl=vlmax_of('vsseg4e8_v_u8mf4x4'), n_segs=4),
             make_test_case('vsseg4e8_v_u8mf4x4', vl=vlmax_of('vsseg4e8_v_u8mf4x4') - 1, n_segs=4),
+            make_test_case('vsseg4e8_v_u8mf4x4', vl=1, n_segs=4),
             make_test_case('vsseg4e8_v_u8mf2x4', vl=vlmax_of('vsseg4e8_v_u8mf2x4'), n_segs=4),
             make_test_case('vsseg4e8_v_u8mf2x4', vl=vlmax_of('vsseg4e8_v_u8mf2x4') - 1, n_segs=4),
+            make_test_case('vsseg4e8_v_u8mf2x4', vl=1, n_segs=4),
             make_test_case('vsseg4e8_v_u8m1x4', vl=vlmax_of('vsseg4e8_v_u8m1x4'), n_segs=4),
             make_test_case('vsseg4e8_v_u8m1x4', vl=vlmax_of('vsseg4e8_v_u8m1x4') - 1, n_segs=4),
+            make_test_case('vsseg4e8_v_u8m1x4', vl=1, n_segs=4),
             make_test_case('vsseg4e8_v_u8m2x4', vl=vlmax_of('vsseg4e8_v_u8m2x4'), n_segs=4),
             make_test_case('vsseg4e8_v_u8m2x4', vl=vlmax_of('vsseg4e8_v_u8m2x4') - 1, n_segs=4),
+            make_test_case('vsseg4e8_v_u8m2x4', vl=1, n_segs=4),
             # Seg 5
             make_test_case('vsseg5e8_v_u8mf4x5', vl=vlmax_of('vsseg5e8_v_u8mf4x5'), n_segs=5),
             make_test_case('vsseg5e8_v_u8mf4x5', vl=vlmax_of('vsseg5e8_v_u8mf4x5') - 1, n_segs=5),
+            make_test_case('vsseg5e8_v_u8mf4x5', vl=1, n_segs=5),
             make_test_case('vsseg5e8_v_u8mf2x5', vl=vlmax_of('vsseg5e8_v_u8mf2x5'), n_segs=5),
             make_test_case('vsseg5e8_v_u8mf2x5', vl=vlmax_of('vsseg5e8_v_u8mf2x5') - 1, n_segs=5),
+            make_test_case('vsseg5e8_v_u8mf2x5', vl=1, n_segs=5),
             make_test_case('vsseg5e8_v_u8m1x5', vl=vlmax_of('vsseg5e8_v_u8m1x5'), n_segs=5),
             make_test_case('vsseg5e8_v_u8m1x5', vl=vlmax_of('vsseg5e8_v_u8m1x5') - 1, n_segs=5),
+            make_test_case('vsseg5e8_v_u8m1x5', vl=1, n_segs=5),
             # Seg 6
             make_test_case('vsseg6e8_v_u8mf4x6', vl=vlmax_of('vsseg6e8_v_u8mf4x6'), n_segs=6),
             make_test_case('vsseg6e8_v_u8mf4x6', vl=vlmax_of('vsseg6e8_v_u8mf4x6') - 1, n_segs=6),
+            make_test_case('vsseg6e8_v_u8mf4x6', vl=1, n_segs=6),
             make_test_case('vsseg6e8_v_u8mf2x6', vl=vlmax_of('vsseg6e8_v_u8mf2x6'), n_segs=6),
             make_test_case('vsseg6e8_v_u8mf2x6', vl=vlmax_of('vsseg6e8_v_u8mf2x6') - 1, n_segs=6),
+            make_test_case('vsseg6e8_v_u8mf2x6', vl=1, n_segs=6),
             make_test_case('vsseg6e8_v_u8m1x6', vl=vlmax_of('vsseg6e8_v_u8m1x6'), n_segs=6),
             make_test_case('vsseg6e8_v_u8m1x6', vl=vlmax_of('vsseg6e8_v_u8m1x6') - 1, n_segs=6),
+            make_test_case('vsseg6e8_v_u8m1x6', vl=1, n_segs=6),
             # Seg 7
             make_test_case('vsseg7e8_v_u8mf4x7', vl=vlmax_of('vsseg7e8_v_u8mf4x7'), n_segs=7),
             make_test_case('vsseg7e8_v_u8mf4x7', vl=vlmax_of('vsseg7e8_v_u8mf4x7') - 1, n_segs=7),
+            make_test_case('vsseg7e8_v_u8mf4x7', vl=1, n_segs=7),
             make_test_case('vsseg7e8_v_u8mf2x7', vl=vlmax_of('vsseg7e8_v_u8mf2x7'), n_segs=7),
             make_test_case('vsseg7e8_v_u8mf2x7', vl=vlmax_of('vsseg7e8_v_u8mf2x7') - 1, n_segs=7),
+            make_test_case('vsseg7e8_v_u8mf2x7', vl=1, n_segs=7),
             make_test_case('vsseg7e8_v_u8m1x7', vl=vlmax_of('vsseg7e8_v_u8m1x7'), n_segs=7),
             make_test_case('vsseg7e8_v_u8m1x7', vl=vlmax_of('vsseg7e8_v_u8m1x7') - 1, n_segs=7),
+            make_test_case('vsseg7e8_v_u8m1x7', vl=1, n_segs=7),
             # Seg 8
             make_test_case('vsseg8e8_v_u8mf4x8', vl=vlmax_of('vsseg8e8_v_u8mf4x8'), n_segs=8),
             make_test_case('vsseg8e8_v_u8mf4x8', vl=vlmax_of('vsseg8e8_v_u8mf4x8') - 1, n_segs=8),
+            make_test_case('vsseg8e8_v_u8mf4x8', vl=1, n_segs=8),
             make_test_case('vsseg8e8_v_u8mf2x8', vl=vlmax_of('vsseg8e8_v_u8mf2x8'), n_segs=8),
             make_test_case('vsseg8e8_v_u8mf2x8', vl=vlmax_of('vsseg8e8_v_u8mf2x8') - 1, n_segs=8),
+            make_test_case('vsseg8e8_v_u8mf2x8', vl=1, n_segs=8),
             make_test_case('vsseg8e8_v_u8m1x8', vl=vlmax_of('vsseg8e8_v_u8m1x8'), n_segs=8),
             make_test_case('vsseg8e8_v_u8m1x8', vl=vlmax_of('vsseg8e8_v_u8m1x8') - 1, n_segs=8),
+            make_test_case('vsseg8e8_v_u8m1x8', vl=1, n_segs=8),
         ],
-        dtype = np.uint8,
+        dtype=np.uint8,
     )
 
 
 @cocotb.test()
 async def store16_seg_unit(dut):
     """Test vsseg*e16 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int, n_segs: int):
         return {
-            'impl': impl,
-            'vl': vl,
-            'in_size': vl * n_segs * 2,
-            'out_size': vl * n_segs * 2,
-            'pattern': [
-                seg * vl + elem
-                for elem in range(vl) for seg in range(n_segs)]
+            'impl':
+            impl,
+            'vl':
+            vl,
+            'in_size':
+            vl * n_segs * 2,
+            'out_size':
+            vl * n_segs * 2,
+            'pattern':
+            [seg * vl + elem for elem in range(vl) for seg in range(n_segs)]
         }
 
     await vector_load_store_v2(
-        dut = dut,
-        elf_name = 'store16_seg_unit.elf',
-        cases = [
+        dut=dut,
+        elf_name='store16_seg_unit.elf',
+        cases=[
             # Seg 2
             make_test_case('vsseg2e16_v_u16mf2x2', vl=vlmax_of('vsseg2e16_v_u16mf2x2'), n_segs=2),
             make_test_case('vsseg2e16_v_u16mf2x2', vl=vlmax_of('vsseg2e16_v_u16mf2x2') - 1, n_segs=2),
+            make_test_case('vsseg2e16_v_u16mf2x2', vl=1, n_segs=2),
             make_test_case('vsseg2e16_v_u16m1x2', vl=vlmax_of('vsseg2e16_v_u16m1x2'), n_segs=2),
             make_test_case('vsseg2e16_v_u16m1x2', vl=vlmax_of('vsseg2e16_v_u16m1x2') - 1, n_segs=2),
+            make_test_case('vsseg2e16_v_u16m1x2', vl=1, n_segs=2),
             make_test_case('vsseg2e16_v_u16m2x2', vl=vlmax_of('vsseg2e16_v_u16m2x2'), n_segs=2),
             make_test_case('vsseg2e16_v_u16m2x2', vl=vlmax_of('vsseg2e16_v_u16m2x2') - 1, n_segs=2),
+            make_test_case('vsseg2e16_v_u16m2x2', vl=1, n_segs=2),
             make_test_case('vsseg2e16_v_u16m4x2', vl=vlmax_of('vsseg2e16_v_u16m4x2'), n_segs=2),
             make_test_case('vsseg2e16_v_u16m4x2', vl=vlmax_of('vsseg2e16_v_u16m4x2') - 1, n_segs=2),
+            make_test_case('vsseg2e16_v_u16m4x2', vl=1, n_segs=2),
             # Seg 3
             make_test_case('vsseg3e16_v_u16mf2x3', vl=vlmax_of('vsseg3e16_v_u16mf2x3'), n_segs=3),
             make_test_case('vsseg3e16_v_u16mf2x3', vl=vlmax_of('vsseg3e16_v_u16mf2x3') - 1, n_segs=3),
+            make_test_case('vsseg3e16_v_u16mf2x3', vl=1, n_segs=3),
             make_test_case('vsseg3e16_v_u16m1x3', vl=vlmax_of('vsseg3e16_v_u16m1x3'), n_segs=3),
             make_test_case('vsseg3e16_v_u16m1x3', vl=vlmax_of('vsseg3e16_v_u16m1x3') - 1, n_segs=3),
+            make_test_case('vsseg3e16_v_u16m1x3', vl=1, n_segs=3),
             make_test_case('vsseg3e16_v_u16m2x3', vl=vlmax_of('vsseg3e16_v_u16m2x3'), n_segs=3),
             make_test_case('vsseg3e16_v_u16m2x3', vl=vlmax_of('vsseg3e16_v_u16m2x3') - 1, n_segs=3),
+            make_test_case('vsseg3e16_v_u16m2x3', vl=1, n_segs=3),
             # Seg 4
             make_test_case('vsseg4e16_v_u16mf2x4', vl=vlmax_of('vsseg4e16_v_u16mf2x4'), n_segs=4),
             make_test_case('vsseg4e16_v_u16mf2x4', vl=vlmax_of('vsseg4e16_v_u16mf2x4') - 1, n_segs=4),
+            make_test_case('vsseg4e16_v_u16mf2x4', vl=1, n_segs=4),
             make_test_case('vsseg4e16_v_u16m1x4', vl=vlmax_of('vsseg4e16_v_u16m1x4'), n_segs=4),
             make_test_case('vsseg4e16_v_u16m1x4', vl=vlmax_of('vsseg4e16_v_u16m1x4') - 1, n_segs=4),
+            make_test_case('vsseg4e16_v_u16m1x4', vl=1, n_segs=4),
             make_test_case('vsseg4e16_v_u16m2x4', vl=vlmax_of('vsseg4e16_v_u16m2x4'), n_segs=4),
             make_test_case('vsseg4e16_v_u16m2x4', vl=vlmax_of('vsseg4e16_v_u16m2x4') - 1, n_segs=4),
+            make_test_case('vsseg4e16_v_u16m2x4', vl=1, n_segs=4),
             # Seg 5
             make_test_case('vsseg5e16_v_u16mf2x5', vl=vlmax_of('vsseg5e16_v_u16mf2x5'), n_segs=5),
             make_test_case('vsseg5e16_v_u16mf2x5', vl=vlmax_of('vsseg5e16_v_u16mf2x5') - 1, n_segs=5),
+            make_test_case('vsseg5e16_v_u16mf2x5', vl=1, n_segs=5),
             make_test_case('vsseg5e16_v_u16m1x5', vl=vlmax_of('vsseg5e16_v_u16m1x5'), n_segs=5),
             make_test_case('vsseg5e16_v_u16m1x5', vl=vlmax_of('vsseg5e16_v_u16m1x5') - 1, n_segs=5),
+            make_test_case('vsseg5e16_v_u16m1x5', vl=1, n_segs=5),
             # Seg 6
             make_test_case('vsseg6e16_v_u16mf2x6', vl=vlmax_of('vsseg6e16_v_u16mf2x6'), n_segs=6),
             make_test_case('vsseg6e16_v_u16mf2x6', vl=vlmax_of('vsseg6e16_v_u16mf2x6') - 1, n_segs=6),
+            make_test_case('vsseg6e16_v_u16mf2x6', vl=1, n_segs=6),
             make_test_case('vsseg6e16_v_u16m1x6', vl=vlmax_of('vsseg6e16_v_u16m1x6'), n_segs=6),
             make_test_case('vsseg6e16_v_u16m1x6', vl=vlmax_of('vsseg6e16_v_u16m1x6') - 1, n_segs=6),
+            make_test_case('vsseg6e16_v_u16m1x6', vl=1, n_segs=6),
             # Seg 7
             make_test_case('vsseg7e16_v_u16mf2x7', vl=vlmax_of('vsseg7e16_v_u16mf2x7'), n_segs=7),
             make_test_case('vsseg7e16_v_u16mf2x7', vl=vlmax_of('vsseg7e16_v_u16mf2x7') - 1, n_segs=7),
+            make_test_case('vsseg7e16_v_u16mf2x7', vl=1, n_segs=7),
             make_test_case('vsseg7e16_v_u16m1x7', vl=vlmax_of('vsseg7e16_v_u16m1x7'), n_segs=7),
             make_test_case('vsseg7e16_v_u16m1x7', vl=vlmax_of('vsseg7e16_v_u16m1x7') - 1, n_segs=7),
+            make_test_case('vsseg7e16_v_u16m1x7', vl=1, n_segs=7),
             # Seg 8
             make_test_case('vsseg8e16_v_u16mf2x8', vl=vlmax_of('vsseg8e16_v_u16mf2x8'), n_segs=8),
             make_test_case('vsseg8e16_v_u16mf2x8', vl=vlmax_of('vsseg8e16_v_u16mf2x8') - 1, n_segs=8),
+            make_test_case('vsseg8e16_v_u16mf2x8', vl=1, n_segs=8),
             make_test_case('vsseg8e16_v_u16m1x8', vl=vlmax_of('vsseg8e16_v_u16m1x8'), n_segs=8),
             make_test_case('vsseg8e16_v_u16m1x8', vl=vlmax_of('vsseg8e16_v_u16m1x8') - 1, n_segs=8),
+            make_test_case('vsseg8e16_v_u16m1x8', vl=1, n_segs=8),
         ],
-        dtype = np.uint16,
+        dtype=np.uint16,
     )
 
 
 @cocotb.test()
 async def store32_seg_unit(dut):
     """Test vsseg*e32 usage accessible from intrinsics."""
+
     def make_test_case(impl: str, vl: int, n_segs: int):
         return {
-            'impl': impl,
-            'vl': vl,
-            'in_size': vl * n_segs * 2,
-            'out_size': vl * n_segs * 2,
-            'pattern': [
-                seg * vl + elem
-                for elem in range(vl) for seg in range(n_segs)]
+            'impl':
+            impl,
+            'vl':
+            vl,
+            'in_size':
+            vl * n_segs * 2,
+            'out_size':
+            vl * n_segs * 2,
+            'pattern':
+            [seg * vl + elem for elem in range(vl) for seg in range(n_segs)]
         }
 
     await vector_load_store_v2(
-        dut = dut,
-        elf_name = 'store32_seg_unit.elf',
-        cases = [
+        dut=dut,
+        elf_name='store32_seg_unit.elf',
+        cases=[
             # Seg 2
             make_test_case('vsseg2e32_v_u32m1x2', vl=vlmax_of('vsseg2e32_v_u32m1x2'), n_segs=2),
             make_test_case('vsseg2e32_v_u32m1x2', vl=vlmax_of('vsseg2e32_v_u32m1x2') - 1, n_segs=2),
+            make_test_case('vsseg2e32_v_u32m1x2', vl=1, n_segs=2),
             make_test_case('vsseg2e32_v_u32m2x2', vl=vlmax_of('vsseg2e32_v_u32m2x2'), n_segs=2),
             make_test_case('vsseg2e32_v_u32m2x2', vl=vlmax_of('vsseg2e32_v_u32m2x2') - 1, n_segs=2),
+            make_test_case('vsseg2e32_v_u32m2x2', vl=1, n_segs=2),
             make_test_case('vsseg2e32_v_u32m4x2', vl=vlmax_of('vsseg2e32_v_u32m4x2'), n_segs=2),
             make_test_case('vsseg2e32_v_u32m4x2', vl=vlmax_of('vsseg2e32_v_u32m4x2') - 1, n_segs=2),
+            make_test_case('vsseg2e32_v_u32m4x2', vl=1, n_segs=2),
             # Seg 3
             make_test_case('vsseg3e32_v_u32m1x3', vl=vlmax_of('vsseg3e32_v_u32m1x3'), n_segs=3),
             make_test_case('vsseg3e32_v_u32m1x3', vl=vlmax_of('vsseg3e32_v_u32m1x3') - 1, n_segs=3),
+            make_test_case('vsseg3e32_v_u32m1x3', vl=1, n_segs=3),
             make_test_case('vsseg3e32_v_u32m2x3', vl=vlmax_of('vsseg3e32_v_u32m2x3'), n_segs=3),
             make_test_case('vsseg3e32_v_u32m2x3', vl=vlmax_of('vsseg3e32_v_u32m2x3') - 1, n_segs=3),
+            make_test_case('vsseg3e32_v_u32m2x3', vl=1, n_segs=3),
             # Seg 4
             make_test_case('vsseg4e32_v_u32m1x4', vl=vlmax_of('vsseg4e32_v_u32m1x4'), n_segs=4),
             make_test_case('vsseg4e32_v_u32m1x4', vl=vlmax_of('vsseg4e32_v_u32m1x4') - 1, n_segs=4),
+            make_test_case('vsseg4e32_v_u32m1x4', vl=1, n_segs=4),
             make_test_case('vsseg4e32_v_u32m2x4', vl=vlmax_of('vsseg4e32_v_u32m2x4'), n_segs=4),
             make_test_case('vsseg4e32_v_u32m2x4', vl=vlmax_of('vsseg4e32_v_u32m2x4') - 1, n_segs=4),
+            make_test_case('vsseg4e32_v_u32m2x4', vl=1, n_segs=4),
             # Seg 5
             make_test_case('vsseg5e32_v_u32m1x5', vl=vlmax_of('vsseg5e32_v_u32m1x5'), n_segs=5),
             make_test_case('vsseg5e32_v_u32m1x5', vl=vlmax_of('vsseg5e32_v_u32m1x5') - 1, n_segs=5),
+            make_test_case('vsseg5e32_v_u32m1x5', vl=1, n_segs=5),
             # Seg 6
             make_test_case('vsseg6e32_v_u32m1x6', vl=vlmax_of('vsseg6e32_v_u32m1x6'), n_segs=6),
             make_test_case('vsseg6e32_v_u32m1x6', vl=vlmax_of('vsseg6e32_v_u32m1x6') - 1, n_segs=6),
+            make_test_case('vsseg6e32_v_u32m1x6', vl=1, n_segs=6),
             # Seg 7
             make_test_case('vsseg7e32_v_u32m1x7', vl=vlmax_of('vsseg7e32_v_u32m1x7'), n_segs=7),
             make_test_case('vsseg7e32_v_u32m1x7', vl=vlmax_of('vsseg7e32_v_u32m1x7') - 1, n_segs=7),
+            make_test_case('vsseg7e32_v_u32m1x7', vl=1, n_segs=7),
             # Seg 8
             make_test_case('vsseg8e32_v_u32m1x8', vl=vlmax_of('vsseg8e32_v_u32m1x8'), n_segs=8),
             make_test_case('vsseg8e32_v_u32m1x8', vl=vlmax_of('vsseg8e32_v_u32m1x8') - 1, n_segs=8),
+            make_test_case('vsseg8e32_v_u32m1x8', vl=1, n_segs=8),
         ],
-        dtype = np.uint32,
+        dtype=np.uint32,
+    )
+
+
+async def _setup_lsu_fault_fixture(dut):
+    fixture = await Fixture.Create(dut)
+    r = runfiles.Create()
+    await fixture.load_elf_and_lookup_symbols(
+        r.Rlocation(
+            'coralnpu_hw/tests/cocotb/rvv/load_store/lsu_fault_cases.elf'
+        ),
+        [
+            '__data_start__',
+            'buffer',
+            'in_ptr',
+            'out_ptr',
+            'vl',
+            'test_fn',
+            'fault_count',
+            'fault_mcause',
+            'fault_mtval',
+            'fault_mepc',
+            'fault_vstart',
+            'faulting_insn_scalar',
+            'faulting_insn_unit',
+            'faulting_insn_neg_stride',
+            'faulting_insn_indexed',
+            'faulting_insn_seg3',
+            'faulting_insn_seg5',
+            'faulting_insn_load',
+            'faulting_insn_scalar_mixed',
+            'faulting_insn_scalar_scalar',
+            'run_scalar_fault_preserves_vstart',
+            'run_unit_stride_fault_rs_flush',
+            'run_negative_stride_mid_vstart_fault',
+            'run_indexed_mid_vstart_fault',
+            'run_seg3_negative_stride_mid_vstart_fault',
+            'run_seg5_negative_stride_mid_vstart_fault',
+            'run_vector_load_fault_rs_flush',
+            'run_scalar_mixed_fault_rs_flush',
+            'run_scalar_to_scalar_fault_rs_flush',
+        ],
+    )
+    return fixture
+
+
+async def _run_and_verify_lsu_fault(
+    fixture,
+    test_fn_symbol: str,
+    faulting_insn_symbol: str,
+    expected_mcause: int,
+    expected_mtval: int,
+    expected_vstart: int = 0,
+    vl: int | None = None,
+    num_input_bytes: int | None = None,
+):
+    """Helper to run a fault test function and verify architectural fault state."""
+    if vl is not None:
+        count = num_input_bytes if num_input_bytes is not None else vl
+        target_in_addr = fixture.symbols['buffer']
+        await fixture.core_mini_axi.write(
+            target_in_addr, np.random.randint(0, 255, count, dtype=np.uint8)
+        )
+        await fixture.write(
+            'in_ptr', np.array([target_in_addr], dtype=np.uint32)
+        )
+        await fixture.write('vl', np.array([vl], dtype=np.uint32))
+
+    await fixture.write_ptr('test_fn', test_fn_symbol)
+    await fixture.run_to_halt()
+
+    fault_count = (await fixture.read_word('fault_count')).view(np.int32)[0]
+    assert fault_count == 1, f"Expected exactly 1 fault, got {fault_count}"
+
+    fault_mcause = (await fixture.read_word('fault_mcause')).view(np.uint32)[0]
+    assert fault_mcause == expected_mcause, (
+        f"Expected mcause={expected_mcause}, got {fault_mcause}"
+    )
+
+    fault_mepc = (await fixture.read_word('fault_mepc')).view(np.uint32)[0]
+    expected_pc = fixture.symbols[faulting_insn_symbol]
+    assert fault_mepc == expected_pc, (
+        f"Expected PC {hex(expected_pc)}, got {hex(fault_mepc)}"
+    )
+
+    fault_mtval = (await fixture.read_word('fault_mtval')).view(np.uint32)[0]
+    assert fault_mtval == expected_mtval, (
+        f"Expected mtval {hex(expected_mtval)}, got {hex(fault_mtval)}"
+    )
+
+    fault_vstart = (await fixture.read_word('fault_vstart')).view(np.uint32)[0]
+    assert fault_vstart == expected_vstart, (
+        f"Expected vstart={expected_vstart}, got {fault_vstart}"
+    )
+
+
+@cocotb.test()
+async def lsu_fault_scalar_preserves_vstart(dut):
+    """Testbench to verify scalar memory fault preserves non-zero vstart."""
+    fixture = await _setup_lsu_fault_fixture(dut)
+    await _run_and_verify_lsu_fault(
+        fixture,
+        test_fn_symbol='run_scalar_fault_preserves_vstart',
+        faulting_insn_symbol='faulting_insn_scalar',
+        expected_mcause=7,
+        expected_mtval=fixture.symbols['__data_start__'] - 4,
+        expected_vstart=3,
+    )
+
+
+@cocotb.test()
+async def lsu_fault_unit_stride_rs_flush(dut):
+    """Testbench to verify unit-stride vector store fault purges subsequent stores in RS (Vector -> Vector)."""
+    fixture = await _setup_lsu_fault_fixture(dut)
+    await _run_and_verify_lsu_fault(
+        fixture,
+        test_fn_symbol='run_unit_stride_fault_rs_flush',
+        faulting_insn_symbol='faulting_insn_unit',
+        expected_mcause=7,
+        expected_mtval=fixture.symbols['__data_start__'] - 4,
+        expected_vstart=0,
+    )
+
+
+@cocotb.test()
+async def lsu_fault_negative_stride_mid_vstart(dut):
+    """Testbench to verify negative-stride vector store crossing boundary calculates mid-vector vstart."""
+    fixture = await _setup_lsu_fault_fixture(dut)
+    await _run_and_verify_lsu_fault(
+        fixture,
+        test_fn_symbol='run_negative_stride_mid_vstart_fault',
+        faulting_insn_symbol='faulting_insn_neg_stride',
+        expected_mcause=7,
+        expected_mtval=(fixture.symbols['__data_start__'] - 4) & ~0xF,
+        expected_vstart=3,
+        vl=8,
+    )
+
+
+@cocotb.test()
+async def lsu_fault_indexed_mid_vstart(dut):
+    """Testbench to verify indexed vector store calculates mid-vector vstart."""
+    fixture = await _setup_lsu_fault_fixture(dut)
+    await _run_and_verify_lsu_fault(
+        fixture,
+        test_fn_symbol='run_indexed_mid_vstart_fault',
+        faulting_insn_symbol='faulting_insn_indexed',
+        expected_mcause=7,
+        expected_mtval=0xA0000000,
+        expected_vstart=5,
+        vl=8,
+        num_input_bytes=32,
+    )
+
+
+@cocotb.test()
+async def lsu_fault_seg3_negative_stride_mid_vstart(dut):
+    """Testbench to verify segment store with NF=3 calculates mid-vector vstart via NF=3 division."""
+    fixture = await _setup_lsu_fault_fixture(dut)
+    await _run_and_verify_lsu_fault(
+        fixture,
+        test_fn_symbol='run_seg3_negative_stride_mid_vstart_fault',
+        faulting_insn_symbol='faulting_insn_seg3',
+        expected_mcause=7,
+        expected_mtval=(fixture.symbols['__data_start__'] - 6) & ~0xF,
+        expected_vstart=4,
+        vl=8,
+    )
+
+
+@cocotb.test()
+async def lsu_fault_seg5_negative_stride_mid_vstart(dut):
+    """Testbench to verify segment store with NF=5 calculates mid-vector vstart via NF=5 division."""
+    fixture = await _setup_lsu_fault_fixture(dut)
+    await _run_and_verify_lsu_fault(
+        fixture,
+        test_fn_symbol='run_seg5_negative_stride_mid_vstart_fault',
+        faulting_insn_symbol='faulting_insn_seg5',
+        expected_mcause=7,
+        expected_mtval=(fixture.symbols['__data_start__'] - 10) & ~0xF,
+        expected_vstart=3,
+        vl=8,
+    )
+
+
+@cocotb.test()
+async def lsu_fault_vector_load_rs_flush(dut):
+    """Testbench to verify vector load fault purges follow-on scalar store in RS (Vector -> Scalar)."""
+    fixture = await _setup_lsu_fault_fixture(dut)
+    await _run_and_verify_lsu_fault(
+        fixture,
+        test_fn_symbol='run_vector_load_fault_rs_flush',
+        faulting_insn_symbol='faulting_insn_load',
+        expected_mcause=5,
+        expected_mtval=0xA0000000,
+        expected_vstart=0,
+    )
+
+
+@cocotb.test()
+async def lsu_fault_scalar_mixed_rs_flush(dut):
+    """Testbench to verify scalar store fault purges follow-on vector store in RS (Scalar -> Vector)."""
+    fixture = await _setup_lsu_fault_fixture(dut)
+    await _run_and_verify_lsu_fault(
+        fixture,
+        test_fn_symbol='run_scalar_mixed_fault_rs_flush',
+        faulting_insn_symbol='faulting_insn_scalar_mixed',
+        expected_mcause=7,
+        expected_mtval=fixture.symbols['__data_start__'] - 4,
+        expected_vstart=0,
+    )
+
+
+@cocotb.test()
+async def lsu_fault_scalar_to_scalar_rs_flush(dut):
+    """Testbench to verify scalar store fault purges follow-on scalar stores in RS (Scalar -> Scalar)."""
+    fixture = await _setup_lsu_fault_fixture(dut)
+    await _run_and_verify_lsu_fault(
+        fixture,
+        test_fn_symbol='run_scalar_to_scalar_fault_rs_flush',
+        faulting_insn_symbol='faulting_insn_scalar_scalar',
+        expected_mcause=7,
+        expected_mtval=fixture.symbols['__data_start__'] - 4,
+        expected_vstart=0,
     )
 
 
@@ -2764,7 +3223,9 @@ async def load_store8_test(dut):
     fixture = await Fixture.Create(dut)
     r = runfiles.Create()
     await fixture.load_elf_and_lookup_symbols(
-        r.Rlocation('coralnpu_hw/tests/cocotb/rvv/load_store/load_store8_test.elf'),
+        r.Rlocation(
+            'coralnpu_hw/tests/cocotb/rvv/load_store/load_store8_test.elf'
+        ),
         ['buffer', 'in_ptr', 'out_ptr', 'vl'],
     )
 
@@ -2777,13 +3238,15 @@ async def load_store8_test(dut):
 
     await fixture.core_mini_axi.write(target_in_addr, input_data)
     await fixture.write('in_ptr', np.array([target_in_addr], dtype=np.uint32))
-    await fixture.write('out_ptr', np.array([target_out_addr], dtype=np.uint32))
+    await fixture.write(
+        'out_ptr', np.array([target_out_addr], dtype=np.uint32)
+    )
     await fixture.write('vl', np.array([vl], dtype=np.uint32))
 
     await fixture.run_to_halt()
 
-    routputs = (await fixture.core_mini_axi.read(target_out_addr, vl)).view(
-        np.uint8)
+    routputs = (await fixture.core_mini_axi.read(target_out_addr,
+                                                 vl)).view(np.uint8)
     assert (input_data == routputs).all()
 
 
@@ -2793,15 +3256,15 @@ async def load_unit_all_vtypes_test(dut):
     fixture = await Fixture.Create(dut)
     r = runfiles.Create()
     functions = [
-        ("test_vle8",      np.uint8, 1),
-        ("test_vlseg2e8",  np.uint8, 2),
-        ("test_vlseg3e8",  np.uint8, 3),
-        ("test_vlseg4e8",  np.uint8, 4),
-        ("test_vlseg5e8",  np.uint8, 5),
-        ("test_vlseg6e8",  np.uint8, 6),
-        ("test_vlseg7e8",  np.uint8, 7),
-        ("test_vlseg8e8",  np.uint8, 8),
-        ("test_vle16",     np.uint16, 1),
+        ("test_vle8", np.uint8, 1),
+        ("test_vlseg2e8", np.uint8, 2),
+        ("test_vlseg3e8", np.uint8, 3),
+        ("test_vlseg4e8", np.uint8, 4),
+        ("test_vlseg5e8", np.uint8, 5),
+        ("test_vlseg6e8", np.uint8, 6),
+        ("test_vlseg7e8", np.uint8, 7),
+        ("test_vlseg8e8", np.uint8, 8),
+        ("test_vle16", np.uint16, 1),
         ("test_vlseg2e16", np.uint16, 2),
         ("test_vlseg3e16", np.uint16, 3),
         ("test_vlseg4e16", np.uint16, 4),
@@ -2809,7 +3272,7 @@ async def load_unit_all_vtypes_test(dut):
         ("test_vlseg6e16", np.uint16, 6),
         ("test_vlseg7e16", np.uint16, 7),
         ("test_vlseg8e16", np.uint16, 8),
-        ("test_vle32",     np.uint32, 1),
+        ("test_vle32", np.uint32, 1),
         ("test_vlseg2e32", np.uint32, 2),
         ("test_vlseg3e32", np.uint32, 3),
         ("test_vlseg4e32", np.uint32, 4),
@@ -2820,9 +3283,11 @@ async def load_unit_all_vtypes_test(dut):
     ]
 
     await fixture.load_elf_and_lookup_symbols(
-        r.Rlocation('coralnpu_hw/tests/cocotb/rvv/load_store/load_unit_vtype.elf'),
+        r.Rlocation(
+            'coralnpu_hw/tests/cocotb/rvv/load_store/load_unit_vtype.elf'
+        ),
         ['vl', 'vtype', 'load_data', 'store_data', 'impl'] +
-            list(f[0] for f in functions),
+        list(f[0] for f in functions),
     )
 
     # VLENB at the configured VLEN, not the literal 16 (VLEN=128). This is the
@@ -2830,43 +3295,48 @@ async def load_unit_all_vtypes_test(dut):
     # stale value silently reads each segment from the wrong offset.
     vlenb = VLENB
     with tqdm.tqdm(functions) as t:
-      for (function, dtype, segments) in t:
-        for sew in SEWS:
-          for lmul, vlmax in SEW_TO_LMULS_AND_VLMAXS[sew]:
-            eew = DTYPE_TO_SEW[dtype]  # eew in sew encoding
-            emul_data = (lmul + 8 + eew - sew) % 8
-            # emul_data's lower limit is controlled with lmul.
-            if (emul_data in [0b100, 0b101]):
-                continue
-            # The fictional operand is not going through segments
-            if (LMUL_TO_EMUL[emul_data] * segments) > 8:
-              continue
+        for (function, dtype, segments) in t:
+            for sew in SEWS:
+                for lmul, vlmax in SEW_TO_LMULS_AND_VLMAXS[sew]:
+                    eew = DTYPE_TO_SEW[dtype]  # eew in sew encoding
+                    emul_data = (lmul + 8 + eew - sew) % 8
+                    # emul_data's lower limit is controlled with lmul.
+                    if (emul_data in [0b100, 0b101]):
+                        continue
+                    # The fictional operand is not going through segments
+                    if (LMUL_TO_EMUL[emul_data] * segments) > 8:
+                        continue
 
-            t.set_postfix({
-                'function': function,
-                'sew': sew,
-                'lmul': lmul,
-            })
-            vtype = construct_vtype(1, 1, sew, lmul)
-            await fixture.write_ptr('impl', function)
-            await fixture.write_word('vtype', vtype)
-            await fixture.write_word('vl', vlmax)
-            load_data = np.random.randint(
-                0, 255, 256, dtype=np.uint8).view(dtype)
-            await fixture.write('load_data', load_data)
-            await fixture.write('store_data',
-                                np.zeros(256, dtype=np.uint8))
+                    t.set_postfix({
+                        'function': function,
+                        'sew': sew,
+                        'lmul': lmul,
+                    })
+                    vtype = construct_vtype(1, 1, sew, lmul)
+                    await fixture.write_ptr('impl', function)
+                    await fixture.write_word('vtype', vtype)
+                    await fixture.write_word('vl', vlmax)
+                    load_data = np.random.randint(
+                        0, 255, 256, dtype=np.uint8
+                    ).view(dtype)
+                    await fixture.write('load_data', load_data)
+                    await fixture.write(
+                        'store_data', np.zeros(256, dtype=np.uint8)
+                    )
 
-            await fixture.run_to_halt()
+                    await fixture.run_to_halt()
 
-            store_data = (await fixture.read('store_data', 256))
+                    store_data = (await fixture.read('store_data', 256))
 
-            regsize = vlenb * LMUL_TO_EMUL[emul_data]
-            for segment in range(segments):
-              segment_reg = store_data[segment*regsize:(segment+1)*regsize]
-              store_result = segment_reg.view(dtype)[0:vlmax]
-              expected_result = load_data[segment:segments*vlmax:segments]
-              assert (store_result == expected_result).all()
+                    regsize = vlenb * LMUL_TO_EMUL[emul_data]
+                    for segment in range(segments):
+                        segment_reg = store_data[segment *
+                                                 regsize:(segment + 1) *
+                                                 regsize]
+                        store_result = segment_reg.view(dtype)[0:vlmax]
+                        expected_result = load_data[segment:segments *
+                                                    vlmax:segments]
+                        assert (store_result == expected_result).all()
 
 
 @cocotb.test()
@@ -2875,15 +3345,15 @@ async def store_unit_all_vtypes_test(dut):
     fixture = await Fixture.Create(dut)
     r = runfiles.Create()
     functions = [
-        ("test_vse8",      np.uint8, 1),
-        ("test_vsseg2e8",  np.uint8, 2),
-        ("test_vsseg3e8",  np.uint8, 3),
-        ("test_vsseg4e8",  np.uint8, 4),
-        ("test_vsseg5e8",  np.uint8, 5),
-        ("test_vsseg6e8",  np.uint8, 6),
-        ("test_vsseg7e8",  np.uint8, 7),
-        ("test_vsseg8e8",  np.uint8, 8),
-        ("test_vse16",     np.uint16, 1),
+        ("test_vse8", np.uint8, 1),
+        ("test_vsseg2e8", np.uint8, 2),
+        ("test_vsseg3e8", np.uint8, 3),
+        ("test_vsseg4e8", np.uint8, 4),
+        ("test_vsseg5e8", np.uint8, 5),
+        ("test_vsseg6e8", np.uint8, 6),
+        ("test_vsseg7e8", np.uint8, 7),
+        ("test_vsseg8e8", np.uint8, 8),
+        ("test_vse16", np.uint16, 1),
         ("test_vsseg2e16", np.uint16, 2),
         ("test_vsseg3e16", np.uint16, 3),
         ("test_vsseg4e16", np.uint16, 4),
@@ -2891,7 +3361,7 @@ async def store_unit_all_vtypes_test(dut):
         ("test_vsseg6e16", np.uint16, 6),
         ("test_vsseg7e16", np.uint16, 7),
         ("test_vsseg8e16", np.uint16, 8),
-        ("test_vse32",     np.uint32, 1),
+        ("test_vse32", np.uint32, 1),
         ("test_vsseg2e32", np.uint32, 2),
         ("test_vsseg3e32", np.uint32, 3),
         ("test_vsseg4e32", np.uint32, 4),
@@ -2902,9 +3372,11 @@ async def store_unit_all_vtypes_test(dut):
     ]
 
     await fixture.load_elf_and_lookup_symbols(
-        r.Rlocation('coralnpu_hw/tests/cocotb/rvv/load_store/store_unit_vtype.elf'),
+        r.Rlocation(
+            'coralnpu_hw/tests/cocotb/rvv/load_store/store_unit_vtype.elf'
+        ),
         ['vl', 'vtype', 'load_data', 'store_data', 'impl'] +
-            list(f[0] for f in functions),
+        list(f[0] for f in functions),
     )
 
     # VLENB at the configured VLEN, not the literal 16 (VLEN=128). This is the
@@ -2912,47 +3384,55 @@ async def store_unit_all_vtypes_test(dut):
     # stale value silently reads each segment from the wrong offset.
     vlenb = VLENB
     with tqdm.tqdm(functions) as t:
-      for (function, dtype, segments) in t:
-        for sew in SEWS:
-          for lmul, vlmax in SEW_TO_LMULS_AND_VLMAXS[sew]:
-            eew = DTYPE_TO_SEW[dtype]  # eew in sew encoding
-            emul_data = (lmul + 8 + eew - sew) % 8
-            # emul_data's lower limit is controlled with lmul.
-            if (emul_data in [0b100, 0b101]):
-                continue
-            # The fictional operand is not going through segments
-            if (LMUL_TO_EMUL[emul_data] * segments) > 8:
-              continue
+        for (function, dtype, segments) in t:
+            for sew in SEWS:
+                for lmul, vlmax in SEW_TO_LMULS_AND_VLMAXS[sew]:
+                    eew = DTYPE_TO_SEW[dtype]  # eew in sew encoding
+                    emul_data = (lmul + 8 + eew - sew) % 8
+                    # emul_data's lower limit is controlled with lmul.
+                    if (emul_data in [0b100, 0b101]):
+                        continue
+                    # The fictional operand is not going through segments
+                    if (LMUL_TO_EMUL[emul_data] * segments) > 8:
+                        continue
 
-            t.set_postfix({
-                'function': function,
-                'sew': sew,
-                'lmul': lmul,
-            })
+                    t.set_postfix({
+                        'function': function,
+                        'sew': sew,
+                        'lmul': lmul,
+                    })
 
-            vtype = construct_vtype(1, 1, sew, lmul)
-            await fixture.write_ptr('impl', function)
-            await fixture.write_word('vtype', vtype)
-            await fixture.write_word('vl', vlmax)
-            load_data = np.random.randint(
-                0, 255, 256, dtype=np.uint8).view(dtype)
-            await fixture.write('load_data', load_data)
-            await fixture.write('store_data',
-                                np.zeros(256, dtype=np.uint8))
+                    vtype = construct_vtype(1, 1, sew, lmul)
+                    await fixture.write_ptr('impl', function)
+                    await fixture.write_word('vtype', vtype)
+                    await fixture.write_word('vl', vlmax)
+                    load_data = np.random.randint(
+                        0, 255, 256, dtype=np.uint8
+                    ).view(dtype)
+                    await fixture.write('load_data', load_data)
+                    await fixture.write(
+                        'store_data', np.zeros(256, dtype=np.uint8)
+                    )
 
-            await fixture.run_to_halt()
+                    await fixture.run_to_halt()
 
-            store_data = (await fixture.read(
-                'store_data',
-                segments * vlmax * np.dtype(dtype).itemsize)).view(dtype)
+                    store_data = (
+                        await fixture.read(
+                            'store_data',
+                            segments * vlmax * np.dtype(dtype).itemsize
+                        )
+                    ).view(dtype)
 
-            # Load and transpose stored segments
-            regsize = vlenb * LMUL_TO_EMUL[emul_data] // np.dtype(dtype).itemsize
-            segment_regs = [
-                load_data[x*regsize:(x*regsize)+vlmax] for x in range(segments)
-            ]
-            expected_result = np.transpose(np.stack(segment_regs)).flatten()
-            assert (expected_result == store_data).all()
+                    # Load and transpose stored segments
+                    regsize = vlenb * LMUL_TO_EMUL[
+                        emul_data] // np.dtype(dtype).itemsize
+                    segment_regs = [
+                        load_data[x * regsize:(x * regsize) + vlmax]
+                        for x in range(segments)
+                    ]
+                    expected_result = np.transpose(np.stack(segment_regs)
+                                                   ).flatten()
+                    assert (expected_result == store_data).all()
 
 
 @cocotb.test()
@@ -2961,15 +3441,15 @@ async def load_strided_all_vtypes_test(dut):
     fixture = await Fixture.Create(dut)
     r = runfiles.Create()
     functions = [
-        ("test_vlse8",      np.uint8, 1),
-        ("test_vlsseg2e8",  np.uint8, 2),
-        ("test_vlsseg3e8",  np.uint8, 3),
-        ("test_vlsseg4e8",  np.uint8, 4),
-        ("test_vlsseg5e8",  np.uint8, 5),
-        ("test_vlsseg6e8",  np.uint8, 6),
-        ("test_vlsseg7e8",  np.uint8, 7),
-        ("test_vlsseg8e8",  np.uint8, 8),
-        ("test_vlse16",     np.uint16, 1),
+        ("test_vlse8", np.uint8, 1),
+        ("test_vlsseg2e8", np.uint8, 2),
+        ("test_vlsseg3e8", np.uint8, 3),
+        ("test_vlsseg4e8", np.uint8, 4),
+        ("test_vlsseg5e8", np.uint8, 5),
+        ("test_vlsseg6e8", np.uint8, 6),
+        ("test_vlsseg7e8", np.uint8, 7),
+        ("test_vlsseg8e8", np.uint8, 8),
+        ("test_vlse16", np.uint16, 1),
         ("test_vlsseg2e16", np.uint16, 2),
         ("test_vlsseg3e16", np.uint16, 3),
         ("test_vlsseg4e16", np.uint16, 4),
@@ -2977,7 +3457,7 @@ async def load_strided_all_vtypes_test(dut):
         ("test_vlsseg6e16", np.uint16, 6),
         ("test_vlsseg7e16", np.uint16, 7),
         ("test_vlsseg8e16", np.uint16, 8),
-        ("test_vlse32",     np.uint32, 1),
+        ("test_vlse32", np.uint32, 1),
         ("test_vlsseg2e32", np.uint32, 2),
         ("test_vlsseg3e32", np.uint32, 3),
         ("test_vlsseg4e32", np.uint32, 4),
@@ -2988,9 +3468,11 @@ async def load_strided_all_vtypes_test(dut):
     ]
 
     await fixture.load_elf_and_lookup_symbols(
-        r.Rlocation('coralnpu_hw/tests/cocotb/rvv/load_store/load_stride_vtype.elf'),
+        r.Rlocation(
+            'coralnpu_hw/tests/cocotb/rvv/load_store/load_stride_vtype.elf'
+        ),
         ['vl', 'vtype', 'stride', 'load_data', 'store_data', 'impl'] +
-            list(f[0] for f in functions),
+        list(f[0] for f in functions),
     )
 
     # VLENB at the configured VLEN, not the literal 16 (VLEN=128). This is the
@@ -2998,52 +3480,57 @@ async def load_strided_all_vtypes_test(dut):
     # stale value silently reads each segment from the wrong offset.
     vlenb = VLENB
     with tqdm.tqdm(functions) as t:
-      for (function, dtype, segments) in t:
-        for sew in SEWS:
-          for lmul, vlmax in SEW_TO_LMULS_AND_VLMAXS[sew]:
-            eew = DTYPE_TO_SEW[dtype]  # eew in sew encoding
-            emul_data = (lmul + 8 + eew - sew) % 8
-            # emul_data's lower limit is controlled with lmul.
-            if (emul_data in [0b100, 0b101]):
-                continue
-            # The fictional operand is not going through segments
-            if (LMUL_TO_EMUL[emul_data] * segments) > 8:
-              continue
+        for (function, dtype, segments) in t:
+            for sew in SEWS:
+                for lmul, vlmax in SEW_TO_LMULS_AND_VLMAXS[sew]:
+                    eew = DTYPE_TO_SEW[dtype]  # eew in sew encoding
+                    emul_data = (lmul + 8 + eew - sew) % 8
+                    # emul_data's lower limit is controlled with lmul.
+                    if (emul_data in [0b100, 0b101]):
+                        continue
+                    # The fictional operand is not going through segments
+                    if (LMUL_TO_EMUL[emul_data] * segments) > 8:
+                        continue
 
-            t.set_postfix({
-                'function': function,
-                'sew': sew,
-                'lmul': lmul,
-            })
-            vtype = construct_vtype(1, 1, sew, lmul)
-            stride = 32
-            await fixture.write_ptr('impl', function)
-            await fixture.write_word('vtype', vtype)
-            await fixture.write_word('vl', vlmax)
-            await fixture.write_word('stride', stride)
-            load_data = np.random.randint(
-                0, 255, 8192, dtype=np.uint8)
-            await fixture.write('load_data', load_data)
-            await fixture.write('store_data',
-                                np.zeros(256, dtype=np.uint8))
+                    t.set_postfix({
+                        'function': function,
+                        'sew': sew,
+                        'lmul': lmul,
+                    })
+                    vtype = construct_vtype(1, 1, sew, lmul)
+                    stride = 32
+                    await fixture.write_ptr('impl', function)
+                    await fixture.write_word('vtype', vtype)
+                    await fixture.write_word('vl', vlmax)
+                    await fixture.write_word('stride', stride)
+                    load_data = np.random.randint(0, 255, 8192, dtype=np.uint8)
+                    await fixture.write('load_data', load_data)
+                    await fixture.write(
+                        'store_data', np.zeros(256, dtype=np.uint8)
+                    )
 
-            await fixture.run_to_halt()
+                    await fixture.run_to_halt()
 
-            segment_size = segments * np.dtype(dtype).itemsize
-            expected_segment_data = [
-                load_data[(stride*i):(stride*i) + segment_size].view(dtype)
-                for i in range(vlmax)]
-            expected_segment_data = np.transpose(
-                np.stack(expected_segment_data))
+                    segment_size = segments * np.dtype(dtype).itemsize
+                    expected_segment_data = [
+                        load_data[(stride * i):(stride * i) +
+                                  segment_size].view(dtype)
+                        for i in range(vlmax)
+                    ]
+                    expected_segment_data = np.transpose(
+                        np.stack(expected_segment_data)
+                    )
 
-            store_data = (await fixture.read('store_data', 256))
+                    store_data = (await fixture.read('store_data', 256))
 
-            regsize = vlenb * LMUL_TO_EMUL[emul_data]
-            for segment in range(segments):
-              segment_reg = store_data[segment*regsize:(segment+1)*regsize]
-              store_result = segment_reg.view(dtype)[0:vlmax]
-              expected_result = expected_segment_data[segment]
-              assert (store_result == expected_result).all()
+                    regsize = vlenb * LMUL_TO_EMUL[emul_data]
+                    for segment in range(segments):
+                        segment_reg = store_data[segment *
+                                                 regsize:(segment + 1) *
+                                                 regsize]
+                        store_result = segment_reg.view(dtype)[0:vlmax]
+                        expected_result = expected_segment_data[segment]
+                        assert (store_result == expected_result).all()
 
 
 @cocotb.test()
@@ -3052,15 +3539,15 @@ async def store_strided_all_vtypes_test(dut):
     fixture = await Fixture.Create(dut)
     r = runfiles.Create()
     functions = [
-        ("test_vsse8",      np.uint8, 1),
-        ("test_vssseg2e8",  np.uint8, 2),
-        ("test_vssseg3e8",  np.uint8, 3),
-        ("test_vssseg4e8",  np.uint8, 4),
-        ("test_vssseg5e8",  np.uint8, 5),
-        ("test_vssseg6e8",  np.uint8, 6),
-        ("test_vssseg7e8",  np.uint8, 7),
-        ("test_vssseg8e8",  np.uint8, 8),
-        ("test_vsse16",     np.uint16, 1),
+        ("test_vsse8", np.uint8, 1),
+        ("test_vssseg2e8", np.uint8, 2),
+        ("test_vssseg3e8", np.uint8, 3),
+        ("test_vssseg4e8", np.uint8, 4),
+        ("test_vssseg5e8", np.uint8, 5),
+        ("test_vssseg6e8", np.uint8, 6),
+        ("test_vssseg7e8", np.uint8, 7),
+        ("test_vssseg8e8", np.uint8, 8),
+        ("test_vsse16", np.uint16, 1),
         ("test_vssseg2e16", np.uint16, 2),
         ("test_vssseg3e16", np.uint16, 3),
         ("test_vssseg4e16", np.uint16, 4),
@@ -3068,7 +3555,7 @@ async def store_strided_all_vtypes_test(dut):
         ("test_vssseg6e16", np.uint16, 6),
         ("test_vssseg7e16", np.uint16, 7),
         ("test_vssseg8e16", np.uint16, 8),
-        ("test_vsse32",     np.uint32, 1),
+        ("test_vsse32", np.uint32, 1),
         ("test_vssseg2e32", np.uint32, 2),
         ("test_vssseg3e32", np.uint32, 3),
         ("test_vssseg4e32", np.uint32, 4),
@@ -3079,9 +3566,11 @@ async def store_strided_all_vtypes_test(dut):
     ]
 
     await fixture.load_elf_and_lookup_symbols(
-        r.Rlocation('coralnpu_hw/tests/cocotb/rvv/load_store/store_strided_vtype.elf'),
+        r.Rlocation(
+            'coralnpu_hw/tests/cocotb/rvv/load_store/store_strided_vtype.elf'
+        ),
         ['vl', 'vtype', 'stride', 'load_data', 'store_data', 'impl'] +
-            list(f[0] for f in functions),
+        list(f[0] for f in functions),
     )
 
     # VLENB at the configured VLEN, not the literal 16 (VLEN=128). This is the
@@ -3089,51 +3578,54 @@ async def store_strided_all_vtypes_test(dut):
     # stale value silently reads each segment from the wrong offset.
     vlenb = VLENB
     with tqdm.tqdm(functions) as t:
-      for (function, dtype, segments) in t:
-        for sew in SEWS:
-          for lmul, vlmax in SEW_TO_LMULS_AND_VLMAXS[sew]:
-            eew = DTYPE_TO_SEW[dtype]  # eew in sew encoding
-            emul_data = (lmul + 8 + eew - sew) % 8
-            # emul_data's lower limit is controlled with lmul.
-            if (emul_data in [0b100, 0b101]):
-                continue
-            # The fictional operand is not going through segments
-            if (LMUL_TO_EMUL[emul_data] * segments) > 8:
-              continue
+        for (function, dtype, segments) in t:
+            for sew in SEWS:
+                for lmul, vlmax in SEW_TO_LMULS_AND_VLMAXS[sew]:
+                    eew = DTYPE_TO_SEW[dtype]  # eew in sew encoding
+                    emul_data = (lmul + 8 + eew - sew) % 8
+                    # emul_data's lower limit is controlled with lmul.
+                    if (emul_data in [0b100, 0b101]):
+                        continue
+                    # The fictional operand is not going through segments
+                    if (LMUL_TO_EMUL[emul_data] * segments) > 8:
+                        continue
 
-            t.set_postfix({
-                'function': function,
-                'sew': sew,
-                'lmul': lmul,
-            })
-            vtype = construct_vtype(1, 1, sew, lmul)
-            stride = 32
-            await fixture.write_ptr('impl', function)
-            await fixture.write_word('vtype', vtype)
-            await fixture.write_word('vl', vlmax)
-            await fixture.write_word('stride', stride)
-            load_data = np.random.randint(
-                0, 255, 256, dtype=np.uint8)
-            await fixture.write('load_data', load_data)
-            await fixture.write('store_data',
-                                np.zeros(8192, dtype=np.uint8))
+                    t.set_postfix({
+                        'function': function,
+                        'sew': sew,
+                        'lmul': lmul,
+                    })
+                    vtype = construct_vtype(1, 1, sew, lmul)
+                    stride = 32
+                    await fixture.write_ptr('impl', function)
+                    await fixture.write_word('vtype', vtype)
+                    await fixture.write_word('vl', vlmax)
+                    await fixture.write_word('stride', stride)
+                    load_data = np.random.randint(0, 255, 256, dtype=np.uint8)
+                    await fixture.write('load_data', load_data)
+                    await fixture.write(
+                        'store_data', np.zeros(8192, dtype=np.uint8)
+                    )
 
-            await fixture.run_to_halt()
+                    await fixture.run_to_halt()
 
-            regstride = vlenb * LMUL_TO_EMUL[emul_data]
-            regsize = vlmax * np.dtype(dtype).itemsize
-            regs = [
-                load_data[(i*regstride):(i*regstride)+regsize].view(dtype)
-                for i in range(segments)
-            ]
-            segment_regs = np.transpose(np.stack(regs)).copy()
-            expected_store_data = np.zeros(8192, dtype=np.uint8)
-            for v in range(vlmax):
-              data = segment_regs[v].view(np.uint8)
-              expected_store_data[(v*stride):(v*stride)+ len(data)] = data
+                    regstride = vlenb * LMUL_TO_EMUL[emul_data]
+                    regsize = vlmax * np.dtype(dtype).itemsize
+                    regs = [
+                        load_data[(i * regstride):(i * regstride) +
+                                  regsize].view(dtype)
+                        for i in range(segments)
+                    ]
+                    segment_regs = np.transpose(np.stack(regs)).copy()
+                    expected_store_data = np.zeros(8192, dtype=np.uint8)
+                    for v in range(vlmax):
+                        data = segment_regs[v].view(np.uint8)
+                        expected_store_data[(v * stride):(v * stride) +
+                                            len(data)] = data
 
-            store_data = (await fixture.read('store_data', 8192))
-            assert (expected_store_data == store_data).all()
+                    store_data = (await fixture.read('store_data', 8192))
+                    assert (expected_store_data == store_data).all()
+
 
 @cocotb.test()
 async def load_store_whole_register_test(dut):
@@ -3153,9 +3645,11 @@ async def load_store_whole_register_test(dut):
     ]
 
     await fixture.load_elf_and_lookup_symbols(
-        r.Rlocation('coralnpu_hw/tests/cocotb/rvv/load_store/load_store_whole_register.elf'),
+        r.Rlocation(
+            'coralnpu_hw/tests/cocotb/rvv/load_store/load_store_whole_register.elf'
+        ),
         ['vl', 'vtype', 'stride', 'load_data', 'store_data', 'impl'] +
-            list(f[0] for f in functions),
+        list(f[0] for f in functions),
     )
 
     # VLENB at the configured VLEN, not the literal 16 (VLEN=128). This is the

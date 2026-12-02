@@ -14,15 +14,14 @@
 
 load("@coralnpu_hw//rules:coco_tb.bzl", "cocotb_test_suite", "verilator_cocotb_model")
 load("@coralnpu_hw//third_party/python:requirements.bzl", "requirement")
-
-package(default_visibility = ["//visibility:public"])
-
 load(
     "//tests/cocotb:build_defs.bzl",
     "VCS_BUILD_ARGS",
     "VCS_DEFINES",
     "VCS_TEST_ARGS",
 )
+
+package(default_visibility = ["//visibility:public"])
 
 # BEGIN_TESTCASES_FOR_tlul2axi_cocotb_test
 TLUL2AXI_TESTCASES = [
@@ -44,7 +43,7 @@ cocotb_test_suite(
     tests_kwargs = {
         "hdl_toplevel": "TLUL2Axi",
         "test_module": ["tlul2axi_cocotb_test.py"],
-        "default_testcase_size": "small",
+        "default_testcase_size": "medium",
         "size": "large",
         "deps": [
             "@bazel_tools//tools/python/runfiles",
@@ -52,12 +51,12 @@ cocotb_test_suite(
         ],
         "waves": True,
     },
+    vcs_build_args = VCS_BUILD_ARGS,
+    vcs_data = ["//hdl/verilog:dpi_files"],
+    vcs_defines = VCS_DEFINES,
+    vcs_test_args = VCS_TEST_ARGS,
     vcs_verilog_sources = ["//hdl/chisel/src/bus:tlul2axi_cc_library_verilog"],
     verilator_model = "//hdl/chisel/src/bus:tlul2axi_model",
-    vcs_build_args = VCS_BUILD_ARGS,
-    vcs_test_args = VCS_TEST_ARGS,
-    vcs_defines = VCS_DEFINES,
-    vcs_data = ["//hdl/verilog:dpi_files"],
 )
 
 # BEGIN_TESTCASES_FOR_axi2tlul_cocotb_test
@@ -79,7 +78,7 @@ cocotb_test_suite(
     tests_kwargs = {
         "hdl_toplevel": "Axi2TLUL",
         "test_module": ["axi2tlul_cocotb_test.py"],
-        "default_testcase_size": "small",
+        "default_testcase_size": "medium",
         "size": "large",
         "deps": [
             "@bazel_tools//tools/python/runfiles",
@@ -87,12 +86,12 @@ cocotb_test_suite(
         ],
         "waves": True,
     },
+    vcs_build_args = VCS_BUILD_ARGS,
+    vcs_data = ["//hdl/verilog:dpi_files"],
+    vcs_defines = VCS_DEFINES,
+    vcs_test_args = VCS_TEST_ARGS,
     vcs_verilog_sources = ["//hdl/chisel/src/bus:axi2tlul_cc_library_verilog"],
     verilator_model = "//hdl/chisel/src/bus:axi2tlul_model",
-    vcs_build_args = VCS_BUILD_ARGS,
-    vcs_test_args = VCS_TEST_ARGS,
-    vcs_defines = VCS_DEFINES,
-    vcs_data = ["//hdl/verilog:dpi_files"],
 )
 
 # BEGIN_TESTCASES_FOR_tlul_fifo_async_128_cocotb_test
@@ -103,7 +102,10 @@ TLUL_FIFO_ASYNC_TESTCASES = [
 
 cocotb_test_suite(
     name = "tlul_fifo_async_128_cocotb_test",
-    simulators = ["verilator", "vcs"],
+    simulators = [
+        "verilator",
+        "vcs",
+    ],
     testcases = TLUL_FIFO_ASYNC_TESTCASES,
     testcases_vname = "TLUL_FIFO_ASYNC_TESTCASES",
     tests_kwargs = {
@@ -113,14 +115,14 @@ cocotb_test_suite(
             "//coralnpu_test_utils:TileLinkULInterface",
         ],
         "waves": True,
-        "size": "small",
+        "size": "medium",
     },
-    verilator_model = "//hdl/chisel/src/bus:tlul_fifo_async_128_model",
-    vcs_verilog_sources = ["//hdl/chisel/src/bus:tlul_fifo_async_128_cc_library_verilog"],
     vcs_build_args = VCS_BUILD_ARGS,
-    vcs_test_args = VCS_TEST_ARGS,
-    vcs_defines = VCS_DEFINES,
     vcs_data = ["//hdl/verilog:dpi_files"],
+    vcs_defines = VCS_DEFINES,
+    vcs_test_args = VCS_TEST_ARGS,
+    vcs_verilog_sources = ["//hdl/chisel/src/bus:tlul_fifo_async_128_cc_library_verilog"],
+    verilator_model = "//hdl/chisel/src/bus:tlul_fifo_async_128_model",
 )
 
 # BEGIN_TESTCASES_FOR_tlul_fifo_sync_cocotb_test
@@ -131,7 +133,10 @@ TLUL_FIFO_SYNC_TESTCASES = [
 
 cocotb_test_suite(
     name = "tlul_fifo_sync_cocotb_test",
-    simulators = ["verilator", "vcs"],
+    simulators = [
+        "verilator",
+        "vcs",
+    ],
     testcases = TLUL_FIFO_SYNC_TESTCASES,
     testcases_vname = "TLUL_FIFO_SYNC_TESTCASES",
     tests_kwargs = {
@@ -141,26 +146,31 @@ cocotb_test_suite(
             "//coralnpu_test_utils:TileLinkULInterface",
         ],
         "waves": True,
-        "size": "small",
+        "default_testcase_size": "medium",
+        "size": "medium",
     },
-    verilator_model = "//hdl/chisel/src/bus:tlul_fifo_sync_model",
-    vcs_verilog_sources = ["//hdl/chisel/src/bus:tlul_fifo_sync_cc_library_verilog"],
     vcs_build_args = VCS_BUILD_ARGS,
-    vcs_test_args = VCS_TEST_ARGS,
-    vcs_defines = VCS_DEFINES,
     vcs_data = ["//hdl/verilog:dpi_files"],
+    vcs_defines = VCS_DEFINES,
+    vcs_test_args = VCS_TEST_ARGS,
+    vcs_verilog_sources = ["//hdl/chisel/src/bus:tlul_fifo_sync_cc_library_verilog"],
+    verilator_model = "//hdl/chisel/src/bus:tlul_fifo_sync_model",
 )
 
 # BEGIN_TESTCASES_FOR_tlul_socket_1n_128_cocotb_test
 TLUL_SOCKET_1N_TESTCASES = [
-    "test_steering",
+    "test_steering_and_locking",
     "test_error_response",
+    "test_random_backpressure",
 ]
 # END_TESTCASES_FOR_tlul_socket_1n_128_cocotb_test
 
 cocotb_test_suite(
     name = "tlul_socket_1n_128_cocotb_test",
-    simulators = ["verilator", "vcs"],
+    simulators = [
+        "verilator",
+        "vcs",
+    ],
     testcases = TLUL_SOCKET_1N_TESTCASES,
     testcases_vname = "TLUL_SOCKET_1N_TESTCASES",
     tests_kwargs = {
@@ -168,27 +178,34 @@ cocotb_test_suite(
         "test_module": ["test_tlul_socket_1n.py"],
         "deps": [
             "//coralnpu_test_utils:TileLinkULInterface",
+            "//coralnpu_test_utils:TlulVerificationEnv",
         ],
         "waves": True,
-        "size": "small",
+        "default_testcase_size": "medium",
+        "size": "medium",
     },
-    verilator_model = "//hdl/chisel/src/bus:tlul_socket_1n_128_model",
-    vcs_verilog_sources = ["//hdl/chisel/src/bus:tlul_socket_1n_128_cc_library_verilog"],
     vcs_build_args = VCS_BUILD_ARGS,
-    vcs_test_args = VCS_TEST_ARGS,
-    vcs_defines = VCS_DEFINES,
     vcs_data = ["//hdl/verilog:dpi_files"],
+    vcs_defines = VCS_DEFINES,
+    vcs_test_args = VCS_TEST_ARGS,
+    vcs_verilog_sources = ["//hdl/chisel/src/bus:tlul_socket_1n_128_cc_library_verilog"],
+    verilator_model = "//hdl/chisel/src/bus:tlul_socket_1n_128_model",
 )
 
 # BEGIN_TESTCASES_FOR_tlul_socket_m1_2_128_cocotb_test
 TLUL_SOCKET_M1_2_TESTCASES = [
-    "test_arbitration",
+    "test_arbitration_and_ordering",
+    "test_directed_backpressure",
+    "test_random_backpressure",
 ]
 # END_TESTCASES_FOR_tlul_socket_m1_2_128_cocotb_test
 
 cocotb_test_suite(
     name = "tlul_socket_m1_2_128_cocotb_test",
-    simulators = ["verilator", "vcs"],
+    simulators = [
+        "verilator",
+        "vcs",
+    ],
     testcases = TLUL_SOCKET_M1_2_TESTCASES,
     testcases_vname = "TLUL_SOCKET_M1_2_TESTCASES",
     tests_kwargs = {
@@ -196,16 +213,18 @@ cocotb_test_suite(
         "test_module": ["test_tlul_socket_m1.py"],
         "deps": [
             "//coralnpu_test_utils:TileLinkULInterface",
+            "//coralnpu_test_utils:TlulVerificationEnv",
         ],
         "waves": True,
-        "size": "small",
+        "default_testcase_size": "medium",
+        "size": "medium",
     },
-    verilator_model = "//hdl/chisel/src/bus:tlul_socket_m1_2_128_model",
-    vcs_verilog_sources = ["//hdl/chisel/src/bus:tlul_socket_m1_2_128_cc_library_verilog"],
     vcs_build_args = VCS_BUILD_ARGS,
-    vcs_test_args = VCS_TEST_ARGS,
-    vcs_defines = VCS_DEFINES,
     vcs_data = ["//hdl/verilog:dpi_files"],
+    vcs_defines = VCS_DEFINES,
+    vcs_test_args = VCS_TEST_ARGS,
+    vcs_verilog_sources = ["//hdl/chisel/src/bus:tlul_socket_m1_2_128_cc_library_verilog"],
+    verilator_model = "//hdl/chisel/src/bus:tlul_socket_m1_2_128_model",
 )
 
 # BEGIN_TESTCASES_FOR_tlul_integrity_cocotb_test
@@ -219,7 +238,10 @@ TLUL_INTEGRITY_TESTCASES = [
 
 cocotb_test_suite(
     name = "tlul_integrity_cocotb_test",
-    simulators = ["verilator", "vcs"],
+    simulators = [
+        "verilator",
+        "vcs",
+    ],
     testcases = TLUL_INTEGRITY_TESTCASES,
     testcases_vname = "TLUL_INTEGRITY_TESTCASES",
     tests_kwargs = {
@@ -230,14 +252,15 @@ cocotb_test_suite(
             "//coralnpu_test_utils:secded_golden",
         ],
         "waves": True,
-        "size": "small",
+        "default_testcase_size": "medium",
+        "size": "medium",
     },
-    verilator_model = "//hdl/chisel/src/bus:tlul_integrity_testbench_model",
-    vcs_verilog_sources = ["//hdl/chisel/src/bus:tlul_integrity_testbench_cc_library_verilog"],
     vcs_build_args = VCS_BUILD_ARGS,
-    vcs_test_args = VCS_TEST_ARGS,
-    vcs_defines = VCS_DEFINES,
     vcs_data = ["//hdl/verilog:dpi_files"],
+    vcs_defines = VCS_DEFINES,
+    vcs_test_args = VCS_TEST_ARGS,
+    vcs_verilog_sources = ["//hdl/chisel/src/bus:tlul_integrity_testbench_cc_library_verilog"],
+    verilator_model = "//hdl/chisel/src/bus:tlul_integrity_testbench_model",
 )
 
 # BEGIN_TESTCASES_FOR_secded_encoder_cocotb_test
@@ -248,7 +271,10 @@ SECDED_ENCODER_TESTCASES = [
 
 cocotb_test_suite(
     name = "secded_encoder_cocotb_test",
-    simulators = ["verilator", "vcs"],
+    simulators = [
+        "verilator",
+        "vcs",
+    ],
     testcases = SECDED_ENCODER_TESTCASES,
     testcases_vname = "SECDED_ENCODER_TESTCASES",
     tests_kwargs = {
@@ -258,24 +284,28 @@ cocotb_test_suite(
             "//coralnpu_test_utils:secded_golden",
         ],
         "waves": True,
-        "size": "small",
+        "size": "medium",
     },
-    verilator_model = "//hdl/chisel/src/bus:secded_encoder_testbench_model",
-    vcs_verilog_sources = ["//hdl/chisel/src/bus:secded_encoder_testbench_cc_library_verilog"],
     vcs_build_args = VCS_BUILD_ARGS,
-    vcs_test_args = VCS_TEST_ARGS,
-    vcs_defines = VCS_DEFINES,
     vcs_data = ["//hdl/verilog:dpi_files"],
+    vcs_defines = VCS_DEFINES,
+    vcs_test_args = VCS_TEST_ARGS,
+    vcs_verilog_sources = ["//hdl/chisel/src/bus:secded_encoder_testbench_cc_library_verilog"],
+    verilator_model = "//hdl/chisel/src/bus:secded_encoder_testbench_model",
 )
 
 # BEGIN_TESTCASES_FOR_secded_encoder_32_cocotb_test
 SECDED_ENCODER_32_TESTCASES = [
     "test_secded_encoder",
 ]
+
 # END_TESTCASES_FOR_secded_encoder_32_cocotb_test
 cocotb_test_suite(
     name = "secded_encoder_32_cocotb_test",
-    simulators = ["verilator", "vcs"],
+    simulators = [
+        "verilator",
+        "vcs",
+    ],
     testcases = SECDED_ENCODER_32_TESTCASES,
     testcases_vname = "SECDED_ENCODER_32_TESTCASES",
     tests_kwargs = {
@@ -285,24 +315,28 @@ cocotb_test_suite(
             "//coralnpu_test_utils:secded_golden",
         ],
         "waves": True,
-        "size": "small",
+        "size": "medium",
     },
-    verilator_model = "//hdl/chisel/src/bus:secded_encoder_testbench_32_model",
-    vcs_verilog_sources = ["//hdl/chisel/src/bus:secded_encoder_testbench_32_cc_library_verilog"],
     vcs_build_args = VCS_BUILD_ARGS,
-    vcs_test_args = VCS_TEST_ARGS,
-    vcs_defines = VCS_DEFINES,
     vcs_data = ["//hdl/verilog:dpi_files"],
+    vcs_defines = VCS_DEFINES,
+    vcs_test_args = VCS_TEST_ARGS,
+    vcs_verilog_sources = ["//hdl/chisel/src/bus:secded_encoder_testbench_32_cc_library_verilog"],
+    verilator_model = "//hdl/chisel/src/bus:secded_encoder_testbench_32_model",
 )
 
 # BEGIN_TESTCASES_FOR_secded_encoder_57_cocotb_test
 SECDED_ENCODER_57_TESTCASES = [
     "test_secded_encoder",
 ]
+
 # END_TESTCASES_FOR_secded_encoder_57_cocotb_test
 cocotb_test_suite(
     name = "secded_encoder_57_cocotb_test",
-    simulators = ["verilator", "vcs"],
+    simulators = [
+        "verilator",
+        "vcs",
+    ],
     testcases = SECDED_ENCODER_57_TESTCASES,
     testcases_vname = "SECDED_ENCODER_57_TESTCASES",
     tests_kwargs = {
@@ -312,14 +346,14 @@ cocotb_test_suite(
             "//coralnpu_test_utils:secded_golden",
         ],
         "waves": True,
-        "size": "small",
+        "size": "medium",
     },
-    verilator_model = "//hdl/chisel/src/bus:secded_encoder_testbench_57_model",
-    vcs_verilog_sources = ["//hdl/chisel/src/bus:secded_encoder_testbench_57_cc_library_verilog"],
     vcs_build_args = VCS_BUILD_ARGS,
-    vcs_test_args = VCS_TEST_ARGS,
-    vcs_defines = VCS_DEFINES,
     vcs_data = ["//hdl/verilog:dpi_files"],
+    vcs_defines = VCS_DEFINES,
+    vcs_test_args = VCS_TEST_ARGS,
+    vcs_verilog_sources = ["//hdl/chisel/src/bus:secded_encoder_testbench_57_cc_library_verilog"],
+    verilator_model = "//hdl/chisel/src/bus:secded_encoder_testbench_57_model",
 )
 
 # --- Rules for CoralNPUXbar cocotb test ---
@@ -343,13 +377,16 @@ CORALNPU_XBAR_TESTCASES = [
     "test_test_host_32_to_coralnpu_device_specific_addr",
     "test_wide_to_narrow_integrity",
     "test_16bit_writes_to_sram",
-    "test_interleaved_hosts_to_sram",
+    ("test_interleaved_hosts_to_sram", "medium"),
 ]
 # END_TESTCASES_FOR_coralnpu_xbar_cocotb
 
 cocotb_test_suite(
     name = "coralnpu_xbar_cocotb",
-    simulators = ["verilator", "vcs"],
+    simulators = [
+        "verilator",
+        "vcs",
+    ],
     testcases = CORALNPU_XBAR_TESTCASES,
     testcases_vname = "CORALNPU_XBAR_TESTCASES",
     tests_kwargs = {
@@ -361,14 +398,15 @@ cocotb_test_suite(
             "//coralnpu_test_utils:TileLinkULInterface",
             "//coralnpu_test_utils:secded_golden",
         ],
-        "size": "small",
+        "default_testcase_size": "medium",
+        "size": "medium",
     },
-    verilator_model = "//hdl/chisel/src/soc:coralnpu_xbar_testharness_model",
-    vcs_verilog_sources = ["//hdl/chisel/src/soc:coralnpu_xbar_testharness_cc_library_emit_verilog"],
     vcs_build_args = VCS_BUILD_ARGS,
-    vcs_test_args = VCS_TEST_ARGS,
-    vcs_defines = VCS_DEFINES,
     vcs_data = ["//hdl/verilog:dpi_files"],
+    vcs_defines = VCS_DEFINES,
+    vcs_test_args = VCS_TEST_ARGS,
+    vcs_verilog_sources = ["//hdl/chisel/src/soc:coralnpu_xbar_testharness_cc_library_verilog"],
+    verilator_model = "//hdl/chisel/src/soc:coralnpu_xbar_testharness_model",
 )
 
 # BEGIN_TESTCASES_FOR_coralnpu_chisel_subsystem_cocotb
@@ -404,7 +442,10 @@ py_library(
 
 cocotb_test_suite(
     name = "coralnpu_chisel_subsystem_cocotb",
-    simulators = ["verilator", "vcs"],
+    simulators = [
+        "verilator",
+        "vcs",
+    ],
     testcases = CORALNPU_CHISEL_SUBSYSTEM_TESTCASES,
     testcases_vname = "CORALNPU_CHISEL_SUBSYSTEM_TESTCASES",
     tests_kwargs = {
@@ -427,11 +468,10 @@ cocotb_test_suite(
             "//tests/cocotb:software_interrupt_test.elf",
             "//tests/cocotb:plic_test.elf",
         ],
-        "default_testcase_size": "small",
+        "default_testcase_size": "medium",
         "size": "enormous",
     },
-    verilator_model = "//hdl/chisel/src/soc:coralnpu_chisel_subsystem_testharness_model",
-    vcs_verilog_sources = ["//hdl/chisel/src/soc:coralnpu_chisel_subsystem_testharness_cc_library_emit_verilog"],
+    vcs_build_args = VCS_BUILD_ARGS,
     vcs_data = [
         "//hdl/verilog:dpi_files",
         "//tests/cocotb/rvv/arithmetics:rvv_add_int32_m1.elf",
@@ -440,9 +480,10 @@ cocotb_test_suite(
         "//tests/cocotb:software_interrupt_test.elf",
         "//tests/cocotb:plic_test.elf",
     ],
-    vcs_build_args = VCS_BUILD_ARGS,
-    vcs_test_args = VCS_TEST_ARGS,
     vcs_defines = VCS_DEFINES,
+    vcs_test_args = VCS_TEST_ARGS,
+    vcs_verilog_sources = ["//hdl/chisel/src/soc:coralnpu_chisel_subsystem_testharness_cc_library_verilog"],
+    verilator_model = "//hdl/chisel/src/soc:coralnpu_chisel_subsystem_testharness_model",
 )
 
 # BEGIN_TESTCASES_FOR_spi_master_cocotb
@@ -455,7 +496,10 @@ SPI_MASTER_TESTCASES = [
 
 cocotb_test_suite(
     name = "spi_master_cocotb",
-    simulators = ["verilator", "vcs"],
+    simulators = [
+        "verilator",
+        "vcs",
+    ],
     testcases = SPI_MASTER_TESTCASES,
     testcases_vname = "SPI_MASTER_TESTCASES",
     tests_kwargs = {
@@ -466,15 +510,15 @@ cocotb_test_suite(
         "deps": [
             "//coralnpu_test_utils:TileLinkULInterface",
         ],
-        "default_testcase_size": "small",
+        "default_testcase_size": "medium",
         "size": "medium",
     },
-    verilator_model = "//hdl/chisel/src/soc:coralnpu_chisel_subsystem_testharness_model",
-    vcs_verilog_sources = ["//hdl/chisel/src/soc:coralnpu_chisel_subsystem_testharness_cc_library_emit_verilog"],
     vcs_build_args = VCS_BUILD_ARGS,
-    vcs_test_args = VCS_TEST_ARGS,
-    vcs_defines = VCS_DEFINES,
     vcs_data = ["//hdl/verilog:dpi_files"],
+    vcs_defines = VCS_DEFINES,
+    vcs_test_args = VCS_TEST_ARGS,
+    vcs_verilog_sources = ["//hdl/chisel/src/soc:coralnpu_chisel_subsystem_testharness_cc_library_verilog"],
+    verilator_model = "//hdl/chisel/src/soc:coralnpu_chisel_subsystem_testharness_model",
 )
 
 # BEGIN_TESTCASES_FOR_dma_integration_cocotb
@@ -487,7 +531,10 @@ DMA_INTEGRATION_TESTCASES = [
 
 cocotb_test_suite(
     name = "dma_integration_cocotb",
-    simulators = ["verilator", "vcs"],
+    simulators = [
+        "verilator",
+        "vcs",
+    ],
     testcases = DMA_INTEGRATION_TESTCASES,
     testcases_vname = "DMA_INTEGRATION_TESTCASES",
     tests_kwargs = {
@@ -498,15 +545,15 @@ cocotb_test_suite(
         "deps": [
             "//coralnpu_test_utils:TileLinkULInterface",
         ],
-        "default_testcase_size": "small",
+        "default_testcase_size": "medium",
         "size": "medium",
     },
-    verilator_model = "//hdl/chisel/src/soc:coralnpu_chisel_subsystem_testharness_model",
-    vcs_verilog_sources = ["//hdl/chisel/src/soc:coralnpu_chisel_subsystem_testharness_cc_library_emit_verilog"],
     vcs_build_args = VCS_BUILD_ARGS,
-    vcs_test_args = VCS_TEST_ARGS,
-    vcs_defines = VCS_DEFINES,
     vcs_data = ["//hdl/verilog:dpi_files"],
+    vcs_defines = VCS_DEFINES,
+    vcs_test_args = VCS_TEST_ARGS,
+    vcs_verilog_sources = ["//hdl/chisel/src/soc:coralnpu_chisel_subsystem_testharness_cc_library_verilog"],
+    verilator_model = "//hdl/chisel/src/soc:coralnpu_chisel_subsystem_testharness_model",
 )
 
 # BEGIN_TESTCASES_FOR_gpio_integration_cocotb
@@ -517,7 +564,10 @@ GPIO_INTEGRATION_TESTCASES = [
 
 cocotb_test_suite(
     name = "gpio_integration_cocotb",
-    simulators = ["verilator", "vcs"],
+    simulators = [
+        "verilator",
+        "vcs",
+    ],
     testcases = GPIO_INTEGRATION_TESTCASES,
     testcases_vname = "GPIO_INTEGRATION_TESTCASES",
     tests_kwargs = {
@@ -528,15 +578,15 @@ cocotb_test_suite(
         "deps": [
             "//coralnpu_test_utils:TileLinkULInterface",
         ],
-        "default_testcase_size": "small",
+        "default_testcase_size": "medium",
         "size": "medium",
     },
-    verilator_model = "//hdl/chisel/src/soc:coralnpu_chisel_subsystem_testharness_model",
-    vcs_verilog_sources = ["//hdl/chisel/src/soc:coralnpu_chisel_subsystem_testharness_cc_library_emit_verilog"],
     vcs_build_args = VCS_BUILD_ARGS,
-    vcs_test_args = VCS_TEST_ARGS,
-    vcs_defines = VCS_DEFINES,
     vcs_data = ["//hdl/verilog:dpi_files"],
+    vcs_defines = VCS_DEFINES,
+    vcs_test_args = VCS_TEST_ARGS,
+    vcs_verilog_sources = ["//hdl/chisel/src/soc:coralnpu_chisel_subsystem_testharness_cc_library_verilog"],
+    verilator_model = "//hdl/chisel/src/soc:coralnpu_chisel_subsystem_testharness_model",
 )
 
 cocotb_test_suite(
@@ -559,4 +609,134 @@ cocotb_test_suite(
         "size": "large",
     },
     verilator_model = "//hdl/chisel/src/soc:coralnpu_chisel_subsystem_highmem_testharness_model",
+)
+
+# BEGIN_TESTCASES_FOR_tlul_to_sram_cocotb_test
+TLUL_TO_SRAM_TESTCASES = [
+    "test_tlul_to_sram_crv_balanced",
+    "test_tlul_to_sram_crv_random_backpressure",
+    ("test_sram_read_write", "medium"),
+    ("test_sram_masking", "medium"),
+    "test_sram_pipelining",
+]
+# END_TESTCASES_FOR_tlul_to_sram_cocotb_test
+
+cocotb_test_suite(
+    name = "tlul_to_sram_cocotb_test",
+    simulators = [
+        "verilator",
+        "vcs",
+    ],
+    testcases = TLUL_TO_SRAM_TESTCASES,
+    testcases_vname = "TLUL_TO_SRAM_TESTCASES",
+    tests_kwargs = {
+        "hdl_toplevel": "TlulToSram",
+        "test_module": ["test_tlul_to_sram.py"],
+        "deps": [
+            "//coralnpu_test_utils:TileLinkULInterface",
+        ],
+        "waves": True,
+        "default_testcase_size": "medium",
+        "size": "medium",
+    },
+    vcs_build_args = VCS_BUILD_ARGS,
+    vcs_data = ["//hdl/verilog:dpi_files"],
+    vcs_defines = VCS_DEFINES,
+    vcs_test_args = VCS_TEST_ARGS,
+    vcs_verilog_sources = ["//hdl/chisel/src/bus:tlul_to_sram_cc_library_verilog"],
+    verilator_model = "//hdl/chisel/src/bus:tlul_to_sram_model",
+)
+
+# BEGIN_TESTCASES_FOR_tlul_local_xbar_cocotb_test
+TLUL_LOCAL_XBAR_TESTCASES = [
+    "test_concurrent_access",
+    "test_mixed_arbitration",
+    "test_random_backpressure",
+]
+# END_TESTCASES_FOR_tlul_local_xbar_cocotb_test
+
+cocotb_test_suite(
+    name = "tlul_local_xbar_cocotb_test",
+    simulators = [
+        "verilator",
+    ],
+    testcases = TLUL_LOCAL_XBAR_TESTCASES,
+    testcases_vname = "TLUL_LOCAL_XBAR_TESTCASES",
+    tests_kwargs = {
+        "hdl_toplevel": "TlulLocalXbar",
+        "test_module": ["test_tlul_local_xbar.py"],
+        "deps": [
+            "//coralnpu_test_utils:TileLinkULInterface",
+            "//coralnpu_test_utils:TlulVerificationEnv",
+        ],
+        "waves": True,
+        "size": "medium",
+    },
+    verilator_model = "//hdl/chisel/src/bus:tlul_local_xbar_model",
+)
+
+# --- Rules for BankedDtcm cocotb test ---
+
+verilator_cocotb_model(
+    name = "banked_dtcm_model",
+    cflags = ["-Wno-fatal"],
+    hdl_toplevel = "BankedDtcm",
+    trace = True,
+    verilog_source = "//hdl/chisel/src/coralnpu:BankedDtcm.sv",
+    deps = ["//hdl/verilog:sram_backdoor"],
+)
+
+# BEGIN_TESTCASES_FOR_banked_dtcm_cocotb_test
+BANKED_DTCM_TESTCASES = [
+    "test_basic_read_write",
+    "test_isolation",
+    "test_concurrency",
+    "test_address_aliasing",
+]
+# END_TESTCASES_FOR_banked_dtcm_cocotb_test
+
+cocotb_test_suite(
+    name = "banked_dtcm_cocotb_test",
+    simulators = [
+        "verilator",
+    ],
+    testcases = BANKED_DTCM_TESTCASES,
+    testcases_vname = "BANKED_DTCM_TESTCASES",
+    tests_kwargs = {
+        "hdl_toplevel": "BankedDtcm",
+        "test_module": ["test_banked_dtcm.py"],
+        "deps": [
+            "//coralnpu_test_utils:TileLinkULInterface",
+            "//coralnpu_test_utils:TlulVerificationEnv",
+        ],
+        "waves": True,
+        "size": "medium",
+    },
+    verilator_model = ":banked_dtcm_model",
+)
+
+# BEGIN_TESTCASES_FOR_axi_addr_gen_cocotb_test
+AXI_ADDR_GEN_TESTCASES = [
+    "test_randomized_address_generator",
+]
+# END_TESTCASES_FOR_axi_addr_gen_cocotb_test
+
+cocotb_test_suite(
+    name = "axi_addr_gen_cocotb_test",
+    simulators = [
+        "verilator",
+    ],
+    testcases = AXI_ADDR_GEN_TESTCASES,
+    testcases_vname = "AXI_ADDR_GEN_TESTCASES",
+    tests_kwargs = {
+        "hdl_toplevel": "AxiAddressGenerator",
+        "test_module": ["axi_addr_gen_cocotb_test.py"],
+        "default_testcase_size": "medium",
+        "size": "medium",
+        "deps": [
+            "@bazel_tools//tools/python/runfiles",
+        ],
+        "waves": True,
+    },
+    verilator_model = "//hdl/chisel/src/bus:axi_addr_gen_model",
 )

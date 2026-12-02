@@ -17,32 +17,35 @@ package coralnpu.rvv
 import chisel3._
 import chisel3.util._
 import common.{ForceZero, MakeInvalid, MakeValid, MakeWireBundle, MuxUpTo1H}
-
+import coralnpu.Parameters
 
 object RvvCompressedOpcode extends ChiselEnum {
-  val RVVLOAD = Value(0.U)
+  val RVVLOAD  = Value(0.U)
   val RVVSTORE = Value(1.U)
-  val RVVALU = Value(2.U)
+  val RVVALU   = Value(2.U)
 }
 
 object RvvAddressingMode extends ChiselEnum {
-  val UNIT_STRIDE = Value(0.U(2.W))
+  val UNIT_STRIDE       = Value(0.U(2.W))
   val INDEXED_UNORDERED = Value(1.U(2.W))
-  val STRIDED = Value(2.U(2.W))
-  val INDEXED_ORDERED = Value(3.U(2.W))
+  val STRIDED           = Value(2.U(2.W))
+  val INDEXED_ORDERED   = Value(3.U(2.W))
 }
 
-class RvvCompressedInstruction extends Bundle {
-  val pc = UInt(32.W)
-  val opcode = RvvCompressedOpcode()
-  val bits = UInt(25.W)
+class RvvCompressedInstruction(p: Parameters) extends Bundle {
+  val pc      = UInt(p.programCounterBits.W)
+  val opcode  = RvvCompressedOpcode()
+  val bits    = UInt(25.W)
+  val rob_tag = UInt(4.W)
 
   def originalEncoding(): UInt = {
-    val lower7bits = MuxLookup(opcode, 0.U)(Seq(
+    val lower7bits = MuxLookup(opcode, 0.U)(
+      Seq(
         RvvCompressedOpcode.RVVLOAD  -> "b0000111".U,
         RvvCompressedOpcode.RVVSTORE -> "b0100111".U,
-        RvvCompressedOpcode.RVVALU   -> "b1010111".U,
-    ))
+        RvvCompressedOpcode.RVVALU   -> "b1010111".U
+      )
+    )
     Cat(bits, lower7bits)
   }
 
@@ -58,34 +61,113 @@ class RvvCompressedInstruction extends Bundle {
     bits(7, 5)
   }
 
+  /** Checks if a vector floating-point instruction is illegal and should trap.
+    *
+    * The decision is evaluated in the following order:
+    *   1. Check if the instruction is a floating-point vector operation (funct3 === OPFVV or
+    *      OPFVF). If it is not a float instruction, it is allowed (returns false).
+    *   2. If it is a float instruction:
+    *      a. If scalar float support (p.enableFloat) is ENABLED:
+    *         - Standard single-precision vector float instructions (e.g., vfadd.vv) are allowed.
+    *         - Unimplemented widening/narrowing float instructions (e.g., vfwadd, vfwsub, vfwmul,
+    *           vfwmacc, vfwmsac, vfwnmacc, vfwnmsac) are inhibited.
+    *         - Supported vector BF16 instructions (VFWMACCBF16, VFNCVTBF16, VFWCVTBF16) are allowed
+    *           if vector BF16 support (p.enableVectorBf16) is enabled; otherwise they are
+    *           inhibited.
+    *      b. If scalar float support (p.enableFloat) is DISABLED:
+    *         - All vector float instructions are inhibited.
+    *         - The only exceptions are the supported vector BF16 instructions (VFWMACCBF16,
+    *           VFNCVTBF16, VFWCVTBF16) which are allowed if vector BF16 support
+    *           (p.enableVectorBf16) is enabled.
+    */
+  def isIllegalFloat(p: Parameters): Bool = {
+    val isFloat   = funct3() === "b001".U || funct3() === "b101".U
+    val funct6Val = funct6()
+    val vs1Val    = vs1()
+
+    val isBf16 = if (p.enableVectorBf16) {
+      (funct6Val === "b111011".U) || // VFWMACCBF16
+      (funct6Val === "b010010".U && (vs1Val === "b11101".U || vs1Val === "b01101".U)) // VFNCVTBF16, VFWCVTBF16
+    } else {
+      false.B
+    }
+
+    val isWidenFloat = (
+      (funct6Val(5, 3) === "b110".U) || // vfwadd, vfwsub (110xxx)
+        (funct6Val === "b111000".U) ||  // vfwmul
+        (funct6Val === "b111100".U) ||  // vfwmacc
+        (funct6Val === "b111101".U) ||  // vfwnmacc
+        (funct6Val === "b111110".U) ||  // vfwmsac
+        (funct6Val === "b111111".U)     // vfwnmsac
+    )
+
+    val isBf16OnlyWiden = (funct6Val === "b111011".U) ||
+      (funct6Val === "b010010".U && (vs1Val === "b11101".U || vs1Val === "b01101".U))
+
+    val isVmeMatmulFp = if (p.enableVme) {
+      (funct6Val === "b111100".U) && (funct3() === "b001".U)
+    } else {
+      false.B
+    }
+
+    val isIllegalWiden = (if (p.enableVectorBf16) isWidenFloat
+                          else (isWidenFloat || isBf16OnlyWiden)) && !isVmeMatmulFp
+
+    Mux(
+      isFloat,
+      if (p.enableFloat) {
+        isIllegalWiden
+      } else {
+        !isBf16 && !isVmeMatmulFp
+      },
+      false.B
+    )
+  }
+
   // These instructions need to trap when vstart is not zero. This includes
   // all reduction instructions.
   def requireZeroVstart(): Bool = {
-    (opcode === RvvCompressedOpcode.RVVALU) && (funct3() === "b010".U) &&
-        // OPMVV
-        MuxLookup(funct6(), false.B)(Seq(
-            "b000000".U -> true.B,  // vredsum
-            "b000001".U -> true.B,  // vredand
-            "b000010".U -> true.B,  // vredor
-            "b000011".U -> true.B,  // vredxor
-            "b000100".U -> true.B,  // vredminu
-            "b000101".U -> true.B,  // vredmin
-            "b000110".U -> true.B,  // vredmaxu
-            "b000111".U -> true.B,  // vredmax
-            "b010000".U -> MuxLookup(vs1(), false.B)(Seq(  // VWXUNARY0
-                "b10000".U -> true.B,  // vcpop
-                "b10001".U -> true.B,  // vfirst
-            )),
-            "b010100".U -> MuxLookup(vs1(), false.B)(Seq(  // VMUNARY0
-                "b00001".U -> true.B,  // vmsbf
-                "b00010".U -> true.B,  // vmsof
-                "b00011".U -> true.B,  // vmsif
-                "b10000".U -> true.B,  // viota
-            )),
-            "b010111".U -> true.B,  // vcompress
-            "b110000".U -> true.B,  // vwredsumu
-            "b110001".U -> true.B,  // vwredsum
-        ))
+    (opcode === RvvCompressedOpcode.RVVALU) && (
+      ((funct3() === "b010".U) &&
+        MuxLookup(funct6(), false.B)(
+          Seq(
+            "b000000".U    -> true.B, // vredsum
+            "b000001".U    -> true.B, // vredand
+            "b000010".U    -> true.B, // vredor
+            "b000011".U    -> true.B, // vredxor
+            "b000100".U    -> true.B, // vredminu
+            "b000101".U    -> true.B, // vredmin
+            "b000110".U    -> true.B, // vredmaxu
+            "b000111".U    -> true.B, // vredmax
+            "b010000".U    -> MuxLookup(vs1(), false.B)(
+              Seq( // VWXUNARY0
+                "b10000".U -> true.B, // vcpop
+                "b10001".U -> true.B  // vfirst
+              )
+            ),
+            "b010100".U -> MuxLookup(vs1(), false.B)(
+              Seq( // VMUNARY0
+                "b00001".U -> true.B, // vmsbf
+                "b00010".U -> true.B, // vmsof
+                "b00011".U -> true.B, // vmsif
+                "b10000".U -> true.B  // viota
+              )
+            ),
+            "b010111".U -> true.B, // vcompress
+            "b110000".U -> true.B, // vwredsumu
+            "b110001".U -> true.B  // vwredsum
+          )
+        )) ||
+        ((funct3() === "b001".U) &&
+          MuxLookup(funct6(), false.B)(
+            Seq(
+              "b000001".U -> true.B, // vfredusum
+              "b000011".U -> true.B, // vfredosum
+              "b000101".U -> true.B, // vfredmin
+              "b000111".U -> true.B  // vfredmax
+            )
+          ))
+    )
   }
 
   // "Addressing Mode" for loads/store (see Section 7.2 of RVV Spec)
@@ -98,20 +180,52 @@ class RvvCompressedInstruction extends Bundle {
     (opcode === RvvCompressedOpcode.RVVALU && funct3() === "b111".U)
   }
 
+  // VME (Zvt) mset* family. All share opcode 1010111 and funct3 111 with
+  // vset*vl*, distinguished by bit31=1 and the funct7 / sub-funct fields.
+  // In the 25-bit `bits` view (which is instr[31:7]):
+  //   bits(24,18)  = instr[31:25] = funct7
+  //   bits(15,13)  = instr[22:20] = sub-funct (for the 000010 family)
+  def isMsetmtype(): Bool =
+    isVset() && bits(24, 18) === "b1000001".U
+  def isMsettn(): Bool =
+    isVset() && bits(24, 18) === "b1000010".U && bits(15, 13) === "b000".U
+  def isMsettm(): Bool =
+    isVset() && bits(24, 18) === "b1000010".U && bits(15, 13) === "b001".U
+  def isMsettk(): Bool =
+    isVset() && bits(24, 18) === "b1000010".U && bits(15, 13) === "b010".U
+  def isMsetmtypei(): Bool =
+    isVset() && bits(24, 18) === "b1000010".U && bits(15, 13) === "b011".U
+  def isMsetAny(): Bool =
+    isMsetmtype() || isMsettn() || isMsettm() || isMsettk() || isMsetmtypei()
+
   def isLoadStore(): Bool = {
     opcode.isOneOf(RvvCompressedOpcode.RVVLOAD, RvvCompressedOpcode.RVVSTORE)
   }
 
+  def isWholeRegisterLoadStore(): Bool = {
+    isLoadStore() && !bits(21) && (bits(20, 19) === 0.U) && (bits(17, 13) === "b01000".U)
+  }
+
+  def isVmeLdSt(): Bool = {
+    isLoadStore() && (bits(21, 18) === "b1001".U) && (funct3() === "b111".U) && (bits(4, 0) === 0.U)
+  }
+
   def readsRs1(): Bool = {
     isLoadStore() ||
-    (funct3() === "b100".U) ||  // OPIVX
-    (funct3() === "b110".U) ||  // OPMVX
-    ((funct3() === "b111".U) && (bits(24, 23) =/= "b11".U))  // vsetvl and vsetvli
+    (funct3() === "b100".U) ||                                 // OPIVX
+    (funct3() === "b110".U) ||                                 // OPMVX
+    ((funct3() === "b111".U) && (bits(24, 23) =/= "b11".U)) || // vsetvl(i)
+    // VME mset*: msetmtype/msettn/msettm/msettk all read rs1. Above clause
+    // already covers msettn/m/k (bits[24:23]=00) but not msetmtype (bits[24:23]
+    // is rs2 high bits, which can be 11).
+    isMsetmtype() || isMsettn() || isMsettm() || isMsettk()
   }
 
   def readsRs2(): Bool = {
     (isLoadStore() && (mop === RvvAddressingMode.STRIDED)) ||
-        ((funct3() === "b111".U) && (bits(24, 18) === "b1000000".U))
+    ((funct3() === "b111".U) && (bits(24, 18) === "b1000000".U)) ||
+    isMsetmtype() ||
+    isVmeLdSt()
   }
 
   def readsFloatRs1(): Bool = {
@@ -130,14 +244,31 @@ class RvvCompressedInstruction extends Bundle {
     opcode === RvvCompressedOpcode.RVVALU && funct3() === "b001".U && funct6() === "b010000".U
   }
 
+  def writesTile(): Bool = {
+    if (!p.enableVme) { false.B }
+    else {
+      // VME tile loads write to tile memory:
+      (isVmeLdSt() && opcode === RvvCompressedOpcode.RVVLOAD) ||
+      // VME ALU instructions that write to tile memory rather than a vector register:
+      // - Matrix ops (VTXMMXTVV): funct6 === "b111100".U
+      // - vtzero: funct3 === "b110".U && funct6 === "b010000".U && bits(17, 13) === "b11110".U
+      // - vtmv.t.v: funct3 === "b110".U && funct6 === "b010111".U
+      ((opcode === RvvCompressedOpcode.RVVALU) && (
+        (funct6() === "b111100".U) ||
+          ((funct3() === "b110".U) && (
+            (funct6() === "b010111".U) ||
+              (funct6() === "b010000".U && bits(17, 13) === "b11110".U)
+          ))
+      ))
+    }
+  }
+
   def writesVectorRegister(): Bool = {
     // A vector instruction writes to a vector register if it's an ALU operation
-    // or a load operation. Store operations do not write to a vector register.
-    // vset* instructions write to a scalar register (rd), not a vector register.
-    // Scalar-write instructions (vmv.x.s, vcpop, vfirst, vfmv.f.s) also do not
-    // write vector registers.
-    opcode === RvvCompressedOpcode.RVVLOAD ||
-        (opcode === RvvCompressedOpcode.RVVALU && !writesRd() && !writesFrd())
+    // or a load operation, unless it writes to a scalar register (rd/frd) or tile memory.
+    // Store operations do not write to a vector register.
+    (opcode.isOneOf(RvvCompressedOpcode.RVVLOAD, RvvCompressedOpcode.RVVALU)) &&
+    !writesRd() && !writesFrd() && !writesTile()
   }
 
   override def toPrintable: Printable = {
@@ -146,35 +277,62 @@ class RvvCompressedInstruction extends Bundle {
 }
 
 object RvvCompressedInstruction {
-  def from_uncompressed(inst: UInt, pc: UInt): Valid[RvvCompressedInstruction] = {
+  def from_uncompressed(p: Parameters, inst: UInt, pc: UInt): Valid[RvvCompressedInstruction] = {
     val old_opcode = inst(6, 0)
-    val bits = inst(31, 7)
+    val bits       = inst(31, 7)
 
-    // mew must be 0 for valid load/stores
+    // mew must be 0 for valid standard RVV load/stores, or 1 for VME tile loads/stores
     val mew = inst(28)
     // RVVLOAD and RVVSTORE op codes are shared with "f" extension. Use "width"
     // to discriminate between the two.
-    val width = inst(14, 12)
-    val validWidth = !mew && MuxLookup(width, false.B)(Seq(
-      "b000".U -> true.B,  // 8b
-      "b101".U -> true.B,  // 16b
-      "b110".U -> true.B,  // 32b
-      // "b111".U -> true.B,  // 64b, unused for coralnpu
-    ))
+    val width     = inst(14, 12)
+    val isRvvLdSt = !mew && MuxLookup(width, false.B)(
+      Seq(
+        "b000".U -> true.B, // 8b
+        "b101".U -> true.B, // 16b
+        "b110".U -> true.B  // 32b
+        // "b111".U -> true.B,  // 64b, unused for coralnpu
+      )
+    )
 
-    val new_opcode = MuxLookup(old_opcode, MakeInvalid(RvvCompressedOpcode()))(Seq(
-      "b0000111".U -> MakeValid(validWidth, RvvCompressedOpcode.RVVLOAD),
-      "b0100111".U -> MakeValid(validWidth, RvvCompressedOpcode.RVVSTORE),
-      "b1010111".U -> MakeValid(RvvCompressedOpcode.RVVALU),
-    ))
+    val isVmeLdSt = if (p.enableVme) {
+      mew && (width === "b111".U) && (inst(11, 7) === 0.U) && inst(25) && (inst(27, 26) === 0.U) &&
+      MuxLookup(inst(31, 29), false.B)(
+        Seq(
+          "b000".U -> true.B, // 8b
+          "b001".U -> true.B, // 16b
+          "b010".U -> true.B  // 32b
+        )
+      )
+    } else {
+      false.B
+    }
+
+    val validWidth = isRvvLdSt || isVmeLdSt
+
+    val temp_inst = Wire(new RvvCompressedInstruction(p))
+    temp_inst.bits    := bits
+    temp_inst.opcode  := RvvCompressedOpcode.RVVALU
+    temp_inst.pc      := pc
+    temp_inst.rob_tag := 0.U
+    val illegal_float = temp_inst.isIllegalFloat(p)
+
+    val new_opcode = MuxLookup(old_opcode, MakeInvalid(RvvCompressedOpcode()))(
+      Seq(
+        "b0000111".U -> MakeValid(validWidth, RvvCompressedOpcode.RVVLOAD),
+        "b0100111".U -> MakeValid(validWidth, RvvCompressedOpcode.RVVSTORE),
+        "b1010111".U -> MakeValid(!illegal_float, RvvCompressedOpcode.RVVALU)
+      )
+    )
 
     // Fancy way to MakeValid.
     MakeWireBundle[ValidIO[RvvCompressedInstruction]](
-      Valid(new RvvCompressedInstruction),
-      _.valid -> new_opcode.valid,
-      _.bits.opcode -> new_opcode.bits,
-      _.bits.pc -> pc,
-      _.bits.bits -> bits,
+      Valid(new RvvCompressedInstruction(p)),
+      _.valid        -> new_opcode.valid,
+      _.bits.opcode  -> new_opcode.bits,
+      _.bits.pc      -> pc,
+      _.bits.bits    -> bits,
+      _.bits.rob_tag -> 0.U
     )
   }
 }
@@ -182,199 +340,313 @@ object RvvCompressedInstruction {
 class RvvS1DecodeInstructionBase {
   def invalid() = MakeInvalid(new RvvS1DecodedInstruction)
 
-  private def s1decode_opivv(f6vm: UInt, vs2: UInt, vs1: UInt, vd: UInt): Valid[RvvS1DecodedInstruction] = {
+  private def s1decode_opivv(
+    f6vm: UInt,
+    vs2: UInt,
+    vs1: UInt,
+    vd: UInt
+  ): Valid[RvvS1DecodedInstruction] = {
     val no_overlap = (vd =/= vs1 && vd =/= vs2)
-    val op = MuxUpTo1H(MakeInvalid(RvvAluOp()), Seq(
-      // We're assuming all instructions are mask-optional unless the spec says otherwise.
-      (f6vm === BitPat("b000000_?")) -> MakeValid(RvvAluOp.VADD),
-      (f6vm === BitPat("b000010_?")) -> MakeValid(RvvAluOp.VSUB),
-      // No VRSUB.
-      (f6vm === BitPat("b000100_?")) -> MakeValid(RvvAluOp.VMINU),
-      (f6vm === BitPat("b000101_?")) -> MakeValid(RvvAluOp.VMIN),
-      (f6vm === BitPat("b000110_?")) -> MakeValid(RvvAluOp.VMAXU),
-      (f6vm === BitPat("b000111_?")) -> MakeValid(RvvAluOp.VMAX),
-      (f6vm === BitPat("b001001_?")) -> MakeValid(RvvAluOp.VAND),
-      (f6vm === BitPat("b001010_?")) -> MakeValid(RvvAluOp.VOR),
-      (f6vm === BitPat("b001011_?")) -> MakeValid(RvvAluOp.VXOR),
-      (f6vm === BitPat("b001100_?")) -> MakeValid(no_overlap, RvvAluOp.VRGATHER),
-      (f6vm === BitPat("b001110_?")) -> MakeValid(no_overlap, RvvAluOp.VRGATHEREI16),
-      // No VSLIDEUP.
-      // No VSLIDEDOWN.
-      (f6vm === "b010000_0".U) -> MakeValid(vd =/= "b00000".U, RvvAluOp.VADC),  // Mask required.
-      (f6vm === BitPat("b010001_?")) -> MakeValid(RvvAluOp.VMADC),
-      (f6vm === "b010010_0".U) -> MakeValid(vd =/= "b00000".U, RvvAluOp.VSBC),  // Mask required.
-      (f6vm === BitPat("b010011_?")) -> MakeValid(RvvAluOp.VMSBC),
-      (f6vm === "b010111_0".U) -> MakeValid(RvvAluOp.VMERGE),  // Mask required.
-      (f6vm === "b010111_1".U) -> MakeValid(RvvAluOp.VMV),  // Mask not available
-      (f6vm === "b011000_0".U) -> MakeValid(RvvAluOp.VMSEQ),  // Mask required.
-      (f6vm === "b011001_0".U) -> MakeValid(RvvAluOp.VMSNE),  // Mask required.
-      (f6vm === "b011010_0".U) -> MakeValid(RvvAluOp.VMSLTU),  // Mask required.
-      (f6vm === "b011011_0".U) -> MakeValid(RvvAluOp.VMSLT),  // Mask required.
-      (f6vm === "b011100_0".U) -> MakeValid(RvvAluOp.VMSLEU),  // Mask required.
-      (f6vm === "b011101_0".U) -> MakeValid(RvvAluOp.VMSLE),  // Mask required.
-      // No VMSGTU.
-      // No VMSGT.
-      (f6vm === BitPat("b100000_?")) -> MakeValid(RvvAluOp.VSADDU),
-      (f6vm === BitPat("b100001_?")) -> MakeValid(RvvAluOp.VSADD),
-      (f6vm === BitPat("b100010_?")) -> MakeValid(RvvAluOp.VSSUBU),
-      (f6vm === BitPat("b100011_?")) -> MakeValid(RvvAluOp.VSSUB),
-      (f6vm === BitPat("b100101_?")) -> MakeValid(RvvAluOp.VSLL),
-      (f6vm === BitPat("b100111_?")) -> MakeValid(RvvAluOp.VSMUL),
-      // No VMV1R.
-      // No VMV2R.
-      // No VMV4R.
-      // No VMV8R.
-      (f6vm === BitPat("b101000_?")) -> MakeValid(RvvAluOp.VSRL),
-      (f6vm === BitPat("b101001_?")) -> MakeValid(RvvAluOp.VSRA),
-      (f6vm === BitPat("b101010_?")) -> MakeValid(RvvAluOp.VSSRL),
-      (f6vm === BitPat("b101011_?")) -> MakeValid(RvvAluOp.VSSRA),
-      (f6vm === BitPat("b101100_?")) -> MakeValid(RvvAluOp.VNSRL),
-      (f6vm === BitPat("b101101_?")) -> MakeValid(RvvAluOp.VNSRA),
-      (f6vm === BitPat("b101110_?")) -> MakeValid(RvvAluOp.VNCLIPU),
-      (f6vm === BitPat("b101111_?")) -> MakeValid(RvvAluOp.VNCLIP),
-    ))
+    val op         = MuxUpTo1H(
+      MakeInvalid(RvvAluOp()),
+      Seq(
+        // We're assuming all instructions are mask-optional unless the spec says otherwise.
+        (f6vm === BitPat("b000000_?")) -> MakeValid(RvvAluOp.VADD),
+        (f6vm === BitPat("b000010_?")) -> MakeValid(RvvAluOp.VSUB),
+        // No VRSUB.
+        (f6vm === BitPat("b000100_?")) -> MakeValid(RvvAluOp.VMINU),
+        (f6vm === BitPat("b000101_?")) -> MakeValid(RvvAluOp.VMIN),
+        (f6vm === BitPat("b000110_?")) -> MakeValid(RvvAluOp.VMAXU),
+        (f6vm === BitPat("b000111_?")) -> MakeValid(RvvAluOp.VMAX),
+        (f6vm === BitPat("b001001_?")) -> MakeValid(RvvAluOp.VAND),
+        (f6vm === BitPat("b001010_?")) -> MakeValid(RvvAluOp.VOR),
+        (f6vm === BitPat("b001011_?")) -> MakeValid(RvvAluOp.VXOR),
+        (f6vm === BitPat("b001100_?")) -> MakeValid(no_overlap, RvvAluOp.VRGATHER),
+        (f6vm === BitPat("b001110_?")) -> MakeValid(no_overlap, RvvAluOp.VRGATHEREI16),
+        // No VSLIDEUP.
+        // No VSLIDEDOWN.
+        (f6vm === "b010000_0".U) -> MakeValid(vd =/= "b00000".U, RvvAluOp.VADC), // Mask required.
+        (f6vm === BitPat("b010001_?")) -> MakeValid(RvvAluOp.VMADC),
+        (f6vm === "b010010_0".U) -> MakeValid(vd =/= "b00000".U, RvvAluOp.VSBC), // Mask required.
+        (f6vm === BitPat("b010011_?")) -> MakeValid(RvvAluOp.VMSBC),
+        (f6vm === "b010111_0".U)       -> MakeValid(RvvAluOp.VMERGE), // Mask required.
+        (f6vm === "b010111_1".U)       -> MakeValid(RvvAluOp.VMV),    // Mask not available
+        (f6vm === "b011000_0".U)       -> MakeValid(RvvAluOp.VMSEQ),  // Mask required.
+        (f6vm === "b011001_0".U)       -> MakeValid(RvvAluOp.VMSNE),  // Mask required.
+        (f6vm === "b011010_0".U)       -> MakeValid(RvvAluOp.VMSLTU), // Mask required.
+        (f6vm === "b011011_0".U)       -> MakeValid(RvvAluOp.VMSLT),  // Mask required.
+        (f6vm === "b011100_0".U)       -> MakeValid(RvvAluOp.VMSLEU), // Mask required.
+        (f6vm === "b011101_0".U)       -> MakeValid(RvvAluOp.VMSLE),  // Mask required.
+        // No VMSGTU.
+        // No VMSGT.
+        (f6vm === BitPat("b100000_?")) -> MakeValid(RvvAluOp.VSADDU),
+        (f6vm === BitPat("b100001_?")) -> MakeValid(RvvAluOp.VSADD),
+        (f6vm === BitPat("b100010_?")) -> MakeValid(RvvAluOp.VSSUBU),
+        (f6vm === BitPat("b100011_?")) -> MakeValid(RvvAluOp.VSSUB),
+        (f6vm === BitPat("b100101_?")) -> MakeValid(RvvAluOp.VSLL),
+        (f6vm === BitPat("b100111_?")) -> MakeValid(RvvAluOp.VSMUL),
+        // No VMV1R.
+        // No VMV2R.
+        // No VMV4R.
+        // No VMV8R.
+        (f6vm === BitPat("b101000_?")) -> MakeValid(RvvAluOp.VSRL),
+        (f6vm === BitPat("b101001_?")) -> MakeValid(RvvAluOp.VSRA),
+        (f6vm === BitPat("b101010_?")) -> MakeValid(RvvAluOp.VSSRL),
+        (f6vm === BitPat("b101011_?")) -> MakeValid(RvvAluOp.VSSRA),
+        (f6vm === BitPat("b101100_?")) -> MakeValid(RvvAluOp.VNSRL),
+        (f6vm === BitPat("b101101_?")) -> MakeValid(RvvAluOp.VNSRA),
+        (f6vm === BitPat("b101110_?")) -> MakeValid(RvvAluOp.VNCLIPU),
+        (f6vm === BitPat("b101111_?")) -> MakeValid(RvvAluOp.VNCLIP)
+      )
+    )
 
-    ForceZero(MakeWireBundle[ValidIO[RvvS1DecodedInstruction]](
-      Valid(new RvvS1DecodedInstruction),
-      _.valid -> op.valid,
-      _.bits.op -> op.bits,
-    ))
+    ForceZero(
+      MakeWireBundle[ValidIO[RvvS1DecodedInstruction]](
+        Valid(new RvvS1DecodedInstruction),
+        _.valid            -> op.valid,
+        _.bits.op          -> op.bits,
+        _.bits.is_float    -> false.B,
+        _.bits.is_widening -> false.B
+      )
+    )
   }
 
-  private def s1decode_opivx(f6vm: UInt, vs2: UInt, rs1: UInt, vd: UInt): Valid[RvvS1DecodedInstruction] = {
+  private def s1decode_opivx(
+    f6vm: UInt,
+    vs2: UInt,
+    rs1: UInt,
+    vd: UInt
+  ): Valid[RvvS1DecodedInstruction] = {
     val no_overlap = (vd =/= vs2)
-    val op = MuxUpTo1H(MakeInvalid(RvvAluOp()), Seq(
-      (f6vm === BitPat("b000000_?")) -> MakeValid(RvvAluOp.VADD),
-      (f6vm === BitPat("b000010_?")) -> MakeValid(RvvAluOp.VSUB),
-      (f6vm === BitPat("b000011_?")) -> MakeValid(RvvAluOp.VRSUB),
-      (f6vm === BitPat("b000100_?")) -> MakeValid(RvvAluOp.VMINU),
-      (f6vm === BitPat("b000101_?")) -> MakeValid(RvvAluOp.VMIN),
-      (f6vm === BitPat("b000110_?")) -> MakeValid(RvvAluOp.VMAXU),
-      (f6vm === BitPat("b000111_?")) -> MakeValid(RvvAluOp.VMAX),
-      (f6vm === BitPat("b001001_?")) -> MakeValid(RvvAluOp.VAND),
-      (f6vm === BitPat("b001010_?")) -> MakeValid(RvvAluOp.VOR),
-      (f6vm === BitPat("b001011_?")) -> MakeValid(RvvAluOp.VXOR),
-      (f6vm === BitPat("b001100_?")) -> MakeValid(no_overlap, RvvAluOp.VRGATHER),
-      // No VRGATHEREI16.
-      (f6vm === BitPat("b001110_?")) -> MakeValid(no_overlap, RvvAluOp.VSLIDEUP),
-      (f6vm === BitPat("b001111_?")) -> MakeValid(no_overlap, RvvAluOp.VSLIDEDOWN),
-      (f6vm === "b010000_0".U) -> MakeValid(vd =/= "b00000".U, RvvAluOp.VADC),  // Mask required.
-      (f6vm === BitPat("b010001_?")) -> MakeValid(RvvAluOp.VMADC),
-      (f6vm === "b010010_0".U) -> MakeValid(vd =/= "b00000".U, RvvAluOp.VSBC),  // Mask required.
-      (f6vm === BitPat("b010011_?")) -> MakeValid(RvvAluOp.VMSBC),
-      (f6vm === "b010111_0".U) -> MakeValid(RvvAluOp.VMERGE),  // Mask required.
-      (f6vm === "b010111_1".U) -> MakeValid(vs2 === "b00000".U, RvvAluOp.VMV),  // Mask not available
-      (f6vm === "b011000_0".U) -> MakeValid(RvvAluOp.VMSEQ),  // Mask required.
-      (f6vm === "b011001_0".U) -> MakeValid(RvvAluOp.VMSNE),  // Mask required.
-      (f6vm === "b011010_0".U) -> MakeValid(RvvAluOp.VMSLTU),  // Mask required.
-      (f6vm === "b011011_0".U) -> MakeValid(RvvAluOp.VMSLT),  // Mask required.
-      (f6vm === "b011100_0".U) -> MakeValid(RvvAluOp.VMSLEU),  // Mask required.
-      (f6vm === "b011101_0".U) -> MakeValid(RvvAluOp.VMSLE),  // Mask required.
-      (f6vm === "b011110_0".U) -> MakeValid(RvvAluOp.VMSGTU),  // Mask required.
-      (f6vm === "b011111_0".U) -> MakeValid(RvvAluOp.VMSGT),  // Mask required.
-      (f6vm === BitPat("b100000_?")) -> MakeValid(RvvAluOp.VSADDU),
-      (f6vm === BitPat("b100001_?")) -> MakeValid(RvvAluOp.VSADD),
-      (f6vm === BitPat("b100010_?")) -> MakeValid(RvvAluOp.VSSUBU),
-      (f6vm === BitPat("b100011_?")) -> MakeValid(RvvAluOp.VSSUB),
-      (f6vm === BitPat("b100101_?")) -> MakeValid(RvvAluOp.VSLL),
-      (f6vm === BitPat("b100111_?")) -> MakeValid(RvvAluOp.VSMUL),
-      // No VMV1R.
-      // No VMV2R.
-      // No VMV4R.
-      // No VMV8R.
-      (f6vm === BitPat("b101000_?")) -> MakeValid(RvvAluOp.VSRL),
-      (f6vm === BitPat("b101001_?")) -> MakeValid(RvvAluOp.VSRA),
-      (f6vm === BitPat("b101010_?")) -> MakeValid(RvvAluOp.VSSRL),
-      (f6vm === BitPat("b101011_?")) -> MakeValid(RvvAluOp.VSSRA),
-      (f6vm === BitPat("b101100_?")) -> MakeValid(RvvAluOp.VNSRL),
-      (f6vm === BitPat("b101101_?")) -> MakeValid(RvvAluOp.VNSRA),
-      (f6vm === BitPat("b101110_?")) -> MakeValid(RvvAluOp.VNCLIPU),
-      (f6vm === BitPat("b101111_?")) -> MakeValid(RvvAluOp.VNCLIP),
-    ))
+    val op         = MuxUpTo1H(
+      MakeInvalid(RvvAluOp()),
+      Seq(
+        (f6vm === BitPat("b000000_?")) -> MakeValid(RvvAluOp.VADD),
+        (f6vm === BitPat("b000010_?")) -> MakeValid(RvvAluOp.VSUB),
+        (f6vm === BitPat("b000011_?")) -> MakeValid(RvvAluOp.VRSUB),
+        (f6vm === BitPat("b000100_?")) -> MakeValid(RvvAluOp.VMINU),
+        (f6vm === BitPat("b000101_?")) -> MakeValid(RvvAluOp.VMIN),
+        (f6vm === BitPat("b000110_?")) -> MakeValid(RvvAluOp.VMAXU),
+        (f6vm === BitPat("b000111_?")) -> MakeValid(RvvAluOp.VMAX),
+        (f6vm === BitPat("b001001_?")) -> MakeValid(RvvAluOp.VAND),
+        (f6vm === BitPat("b001010_?")) -> MakeValid(RvvAluOp.VOR),
+        (f6vm === BitPat("b001011_?")) -> MakeValid(RvvAluOp.VXOR),
+        (f6vm === BitPat("b001100_?")) -> MakeValid(no_overlap, RvvAluOp.VRGATHER),
+        // No VRGATHEREI16.
+        (f6vm === BitPat("b001110_?")) -> MakeValid(no_overlap, RvvAluOp.VSLIDEUP),
+        (f6vm === BitPat("b001111_?")) -> MakeValid(no_overlap, RvvAluOp.VSLIDEDOWN),
+        (f6vm === "b010000_0".U) -> MakeValid(vd =/= "b00000".U, RvvAluOp.VADC), // Mask required.
+        (f6vm === BitPat("b010001_?")) -> MakeValid(RvvAluOp.VMADC),
+        (f6vm === "b010010_0".U) -> MakeValid(vd =/= "b00000".U, RvvAluOp.VSBC), // Mask required.
+        (f6vm === BitPat("b010011_?")) -> MakeValid(RvvAluOp.VMSBC),
+        (f6vm === "b010111_0".U)       -> MakeValid(RvvAluOp.VMERGE), // Mask required.
+        (f6vm === "b010111_1".U)       -> MakeValid(
+          vs2 === "b00000".U,
+          RvvAluOp.VMV
+        ), // Mask not available
+        (f6vm === "b011000_0".U)       -> MakeValid(RvvAluOp.VMSEQ),  // Mask required.
+        (f6vm === "b011001_0".U)       -> MakeValid(RvvAluOp.VMSNE),  // Mask required.
+        (f6vm === "b011010_0".U)       -> MakeValid(RvvAluOp.VMSLTU), // Mask required.
+        (f6vm === "b011011_0".U)       -> MakeValid(RvvAluOp.VMSLT),  // Mask required.
+        (f6vm === "b011100_0".U)       -> MakeValid(RvvAluOp.VMSLEU), // Mask required.
+        (f6vm === "b011101_0".U)       -> MakeValid(RvvAluOp.VMSLE),  // Mask required.
+        (f6vm === "b011110_0".U)       -> MakeValid(RvvAluOp.VMSGTU), // Mask required.
+        (f6vm === "b011111_0".U)       -> MakeValid(RvvAluOp.VMSGT),  // Mask required.
+        (f6vm === BitPat("b100000_?")) -> MakeValid(RvvAluOp.VSADDU),
+        (f6vm === BitPat("b100001_?")) -> MakeValid(RvvAluOp.VSADD),
+        (f6vm === BitPat("b100010_?")) -> MakeValid(RvvAluOp.VSSUBU),
+        (f6vm === BitPat("b100011_?")) -> MakeValid(RvvAluOp.VSSUB),
+        (f6vm === BitPat("b100101_?")) -> MakeValid(RvvAluOp.VSLL),
+        (f6vm === BitPat("b100111_?")) -> MakeValid(RvvAluOp.VSMUL),
+        // No VMV1R.
+        // No VMV2R.
+        // No VMV4R.
+        // No VMV8R.
+        (f6vm === BitPat("b101000_?")) -> MakeValid(RvvAluOp.VSRL),
+        (f6vm === BitPat("b101001_?")) -> MakeValid(RvvAluOp.VSRA),
+        (f6vm === BitPat("b101010_?")) -> MakeValid(RvvAluOp.VSSRL),
+        (f6vm === BitPat("b101011_?")) -> MakeValid(RvvAluOp.VSSRA),
+        (f6vm === BitPat("b101100_?")) -> MakeValid(RvvAluOp.VNSRL),
+        (f6vm === BitPat("b101101_?")) -> MakeValid(RvvAluOp.VNSRA),
+        (f6vm === BitPat("b101110_?")) -> MakeValid(RvvAluOp.VNCLIPU),
+        (f6vm === BitPat("b101111_?")) -> MakeValid(RvvAluOp.VNCLIP)
+      )
+    )
 
-    ForceZero(MakeWireBundle[ValidIO[RvvS1DecodedInstruction]](
-      Valid(new RvvS1DecodedInstruction),
-      _.valid -> op.valid,
-      _.bits.op -> op.bits,
-    ))
+    ForceZero(
+      MakeWireBundle[ValidIO[RvvS1DecodedInstruction]](
+        Valid(new RvvS1DecodedInstruction),
+        _.valid            -> op.valid,
+        _.bits.op          -> op.bits,
+        _.bits.is_float    -> false.B,
+        _.bits.is_widening -> false.B
+      )
+    )
   }
 
-  private def s1decode_opivi(f6vm: UInt, vs2: UInt, imm5: UInt, vd: UInt): Valid[RvvS1DecodedInstruction] = {
-    val no_overlap = (vd =/= vs2)
+  private def s1decode_opivi(
+    f6vm: UInt,
+    vs2: UInt,
+    imm5: UInt,
+    vd: UInt
+  ): Valid[RvvS1DecodedInstruction] = {
+    val no_overlap   = (vd =/= vs2)
     val unary_align2 = (vd === BitPat("b????0")) && (vs2 === BitPat("b????0"))
     val unary_align4 = (vd === BitPat("b???00")) && (vs2 === BitPat("b???00"))
     val unary_align8 = (vd === BitPat("b??000")) && (vs2 === BitPat("b??000"))
-    val op = MuxUpTo1H(MakeInvalid(RvvAluOp()), Seq(
-      (f6vm === BitPat("b000000_?")) -> MakeValid(RvvAluOp.VADD),
-      // No VSUB.
-      (f6vm === BitPat("b000011_?")) -> MakeValid(RvvAluOp.VRSUB),
-      // No VMINU.
-      // No VMIN.
-      // No VMAXU.
-      // No VMAX.
-      (f6vm === BitPat("b001001_?")) -> MakeValid(RvvAluOp.VAND),
-      (f6vm === BitPat("b001010_?")) -> MakeValid(RvvAluOp.VOR),
-      (f6vm === BitPat("b001011_?")) -> MakeValid(RvvAluOp.VXOR),
-      (f6vm === BitPat("b001100_?")) -> MakeValid(no_overlap, RvvAluOp.VRGATHER),
-      // No VRGATHEREI16.
-      (f6vm === BitPat("b001110_?")) -> MakeValid(no_overlap, RvvAluOp.VSLIDEUP),
-      (f6vm === BitPat("b001111_?")) -> MakeValid(no_overlap, RvvAluOp.VSLIDEDOWN),
-      (f6vm === "b010000_0".U) -> MakeValid(vd =/= "b00000".U, RvvAluOp.VADC),  // Mask required.
-      (f6vm === BitPat("b010001_?")) -> MakeValid(RvvAluOp.VMADC),
-      // No VSBC.
-      // No VMSBC.
-      (f6vm === "b010111_0".U) -> MakeValid(RvvAluOp.VMERGE),  // Mask required.
-      (f6vm === "b010111_1".U) -> MakeValid(vs2 === "b00000".U, RvvAluOp.VMV),  // Mask not available.
-      (f6vm === "b011000_0".U) -> MakeValid(RvvAluOp.VMSEQ),  // Mask required.
-      (f6vm === "b011001_0".U) -> MakeValid(RvvAluOp.VMSNE),  // Mask required.
-      // No VMSLTU.
-      // No VMSLT.
-      (f6vm === "b011100_0".U) -> MakeValid(RvvAluOp.VMSLEU),  // Mask required.
-      (f6vm === "b011101_0".U) -> MakeValid(RvvAluOp.VMSLE),  // Mask required.
-      (f6vm === "b011110_0".U) -> MakeValid(RvvAluOp.VMSGTU),  // Mask required.
-      (f6vm === "b011111_0".U) -> MakeValid(RvvAluOp.VMSGT),  // Mask required.
-      (f6vm === BitPat("b100000_?")) -> MakeValid(RvvAluOp.VSADDU),
-      (f6vm === BitPat("b100001_?")) -> MakeValid(RvvAluOp.VSADD),
-      // No VSSUBU.
-      // No VSSUB.
-      (f6vm === BitPat("b100101_?")) -> MakeValid(RvvAluOp.VSLL),
-      // No VSMUL.
-      // TODO(davidgao): the 4 entries below looks ugly. Consider merging them into one function call.
-      (f6vm === "b100111_1".U && imm5 === "b00000".U) -> MakeValid(RvvAluOp.VMV1R),  // Mask not available.
-      (f6vm === "b100111_1".U && imm5 === "b00001".U) -> MakeValid(unary_align2, RvvAluOp.VMV2R),  // Mask not available.
-      (f6vm === "b100111_1".U && imm5 === "b00011".U) -> MakeValid(unary_align4, RvvAluOp.VMV4R),  // Mask not available.
-      (f6vm === "b100111_1".U && imm5 === "b00111".U) -> MakeValid(unary_align8, RvvAluOp.VMV8R),  // Mask not available.
-      (f6vm === BitPat("b101000_?")) -> MakeValid(RvvAluOp.VSRL),
-      (f6vm === BitPat("b101001_?")) -> MakeValid(RvvAluOp.VSRA),
-      (f6vm === BitPat("b101010_?")) -> MakeValid(RvvAluOp.VSSRL),
-      (f6vm === BitPat("b101011_?")) -> MakeValid(RvvAluOp.VSSRA),
-      (f6vm === BitPat("b101100_?")) -> MakeValid(RvvAluOp.VNSRL),
-      (f6vm === BitPat("b101101_?")) -> MakeValid(RvvAluOp.VNSRA),
-      (f6vm === BitPat("b101110_?")) -> MakeValid(RvvAluOp.VNCLIPU),
-      (f6vm === BitPat("b101111_?")) -> MakeValid(RvvAluOp.VNCLIP),
-    ))
+    val op           = MuxUpTo1H(
+      MakeInvalid(RvvAluOp()),
+      Seq(
+        (f6vm === BitPat("b000000_?")) -> MakeValid(RvvAluOp.VADD),
+        // No VSUB.
+        (f6vm === BitPat("b000011_?")) -> MakeValid(RvvAluOp.VRSUB),
+        // No VMINU.
+        // No VMIN.
+        // No VMAXU.
+        // No VMAX.
+        (f6vm === BitPat("b001001_?")) -> MakeValid(RvvAluOp.VAND),
+        (f6vm === BitPat("b001010_?")) -> MakeValid(RvvAluOp.VOR),
+        (f6vm === BitPat("b001011_?")) -> MakeValid(RvvAluOp.VXOR),
+        (f6vm === BitPat("b001100_?")) -> MakeValid(no_overlap, RvvAluOp.VRGATHER),
+        // No VRGATHEREI16.
+        (f6vm === BitPat("b001110_?")) -> MakeValid(no_overlap, RvvAluOp.VSLIDEUP),
+        (f6vm === BitPat("b001111_?")) -> MakeValid(no_overlap, RvvAluOp.VSLIDEDOWN),
+        (f6vm === "b010000_0".U) -> MakeValid(vd =/= "b00000".U, RvvAluOp.VADC), // Mask required.
+        (f6vm === BitPat("b010001_?")) -> MakeValid(RvvAluOp.VMADC),
+        // No VSBC.
+        // No VMSBC.
+        (f6vm === "b010111_0".U) -> MakeValid(RvvAluOp.VMERGE), // Mask required.
+        (f6vm === "b010111_1".U) -> MakeValid(
+          vs2 === "b00000".U,
+          RvvAluOp.VMV
+        ), // Mask not available.
+        (f6vm === "b011000_0".U) -> MakeValid(RvvAluOp.VMSEQ), // Mask required.
+        (f6vm === "b011001_0".U) -> MakeValid(RvvAluOp.VMSNE), // Mask required.
+        // No VMSLTU.
+        // No VMSLT.
+        (f6vm === "b011100_0".U)       -> MakeValid(RvvAluOp.VMSLEU), // Mask required.
+        (f6vm === "b011101_0".U)       -> MakeValid(RvvAluOp.VMSLE),  // Mask required.
+        (f6vm === "b011110_0".U)       -> MakeValid(RvvAluOp.VMSGTU), // Mask required.
+        (f6vm === "b011111_0".U)       -> MakeValid(RvvAluOp.VMSGT),  // Mask required.
+        (f6vm === BitPat("b100000_?")) -> MakeValid(RvvAluOp.VSADDU),
+        (f6vm === BitPat("b100001_?")) -> MakeValid(RvvAluOp.VSADD),
+        // No VSSUBU.
+        // No VSSUB.
+        (f6vm === BitPat("b100101_?")) -> MakeValid(RvvAluOp.VSLL),
+        // No VSMUL.
+        // TODO(davidgao): the 4 entries below looks ugly. Consider merging them into one function call.
+        (f6vm === "b100111_1".U && imm5 === "b00000".U) -> MakeValid(
+          RvvAluOp.VMV1R
+        ), // Mask not available.
+        (f6vm === "b100111_1".U && imm5 === "b00001".U) -> MakeValid(
+          unary_align2,
+          RvvAluOp.VMV2R
+        ), // Mask not available.
+        (f6vm === "b100111_1".U && imm5 === "b00011".U) -> MakeValid(
+          unary_align4,
+          RvvAluOp.VMV4R
+        ), // Mask not available.
+        (f6vm === "b100111_1".U && imm5 === "b00111".U) -> MakeValid(
+          unary_align8,
+          RvvAluOp.VMV8R
+        ), // Mask not available.
+        (f6vm === BitPat("b101000_?")) -> MakeValid(RvvAluOp.VSRL),
+        (f6vm === BitPat("b101001_?")) -> MakeValid(RvvAluOp.VSRA),
+        (f6vm === BitPat("b101010_?")) -> MakeValid(RvvAluOp.VSSRL),
+        (f6vm === BitPat("b101011_?")) -> MakeValid(RvvAluOp.VSSRA),
+        (f6vm === BitPat("b101100_?")) -> MakeValid(RvvAluOp.VNSRL),
+        (f6vm === BitPat("b101101_?")) -> MakeValid(RvvAluOp.VNSRA),
+        (f6vm === BitPat("b101110_?")) -> MakeValid(RvvAluOp.VNCLIPU),
+        (f6vm === BitPat("b101111_?")) -> MakeValid(RvvAluOp.VNCLIP)
+      )
+    )
 
-    ForceZero(MakeWireBundle[ValidIO[RvvS1DecodedInstruction]](
-      Valid(new RvvS1DecodedInstruction),
-      _.valid -> op.valid,
-      _.bits.op -> op.bits,
-    ))
+    ForceZero(
+      MakeWireBundle[ValidIO[RvvS1DecodedInstruction]](
+        Valid(new RvvS1DecodedInstruction),
+        _.valid            -> op.valid,
+        _.bits.op          -> op.bits,
+        _.bits.is_float    -> false.B,
+        _.bits.is_widening -> false.B
+      )
+    )
+  }
+
+  private def s1decode_opfvv(
+    f6vm: UInt,
+    vs2: UInt,
+    vs1: UInt,
+    vd: UInt
+  ): Valid[RvvS1DecodedInstruction] = {
+    val op = MuxUpTo1H(
+      MakeInvalid(RvvAluOp()),
+      Seq(
+        (f6vm === "b000001".U)                       -> MakeValid(RvvAluOp.VFREDUSUM),
+        (f6vm === "b000011".U)                       -> MakeValid(RvvAluOp.VFREDOSUM),
+        (f6vm === "b000101".U)                       -> MakeValid(RvvAluOp.VFREDMIN),
+        (f6vm === "b000111".U)                       -> MakeValid(RvvAluOp.VFREDMAX),
+        (f6vm === "b010010".U && vs1 === "b01101".U) -> MakeValid(RvvAluOp.VFWCVTBF16),
+        (f6vm === "b010010".U && vs1 === "b11101".U) -> MakeValid(RvvAluOp.VFNCVTBF16),
+        (f6vm === "b111011".U)                       -> MakeValid(RvvAluOp.VFWMACCBF16)
+      )
+    )
+
+    val is_widening = (f6vm === "b010010".U || f6vm === "b111011".U) && (vs1 =/= "b11101".U)
+
+    ForceZero(
+      MakeWireBundle[ValidIO[RvvS1DecodedInstruction]](
+        Valid(new RvvS1DecodedInstruction),
+        _.valid            -> op.valid,
+        _.bits.op          -> op.bits,
+        _.bits.is_float    -> true.B,
+        _.bits.is_widening -> is_widening
+      )
+    )
+  }
+
+  private def s1decode_opfvf(
+    f6vm: UInt,
+    vs2: UInt,
+    rs1: UInt,
+    vd: UInt
+  ): Valid[RvvS1DecodedInstruction] = {
+    val op = MuxUpTo1H(
+      MakeInvalid(RvvAluOp()),
+      Seq(
+        (f6vm === "b010010".U && rs1 === "b01101".U) -> MakeValid(RvvAluOp.VFWCVTBF16),
+        (f6vm === "b111011".U)                       -> MakeValid(RvvAluOp.VFWMACCBF16)
+      )
+    )
+
+    ForceZero(
+      MakeWireBundle[ValidIO[RvvS1DecodedInstruction]](
+        Valid(new RvvS1DecodedInstruction),
+        _.valid            -> op.valid,
+        _.bits.op          -> op.bits,
+        _.bits.is_float    -> true.B,
+        _.bits.is_widening -> true.B
+      )
+    )
   }
 
   protected def s1decode_opv(bits: UInt): Valid[RvvS1DecodedInstruction] = {
     // 7 LSB have already been consumed, 25 bits left.
-    val vd = bits(4, 0)  // Or rd where applicable.
-    val mode = bits(7, 5)
-    val vs1 = bits(12, 8)  // Or rs1, or imm5, where applicable.
-    val vs2 = bits(17, 13)  // Does not apply to 2 of the 3 config ops.
-    val f6vm = bits(24, 18)  // Does not apply to config ops.
-    // TODO: 24:13 for config ops
+    val vd     = bits(4, 0)   // Or rd where applicable.
+    val mode   = bits(7, 5)
+    val vs1    = bits(12, 8)  // Or rs1, or imm5, where applicable.
+    val vs2    = bits(17, 13) // Does not apply to 2 of the 3 config ops.
+    val f6vm   = bits(24, 18) // Does not apply to config ops.
+    val funct6 = bits(24, 19)
 
-    MuxLookup(mode, invalid())(Seq(
-      "b000".U -> s1decode_opivv(f6vm, vs2, vs1, vd),
-      "b011".U -> s1decode_opivi(f6vm, vs2, vs1, vd),
-      "b100".U -> s1decode_opivx(f6vm, vs2, vs1, vd),
-    ))
+    MuxLookup(mode, invalid())(
+      Seq(
+        "b000".U -> s1decode_opivv(f6vm, vs2, vs1, vd),
+        "b001".U -> s1decode_opfvv(funct6, vs2, vs1, vd),
+        "b011".U -> s1decode_opivi(f6vm, vs2, vs1, vd),
+        "b100".U -> s1decode_opivx(f6vm, vs2, vs1, vd),
+        "b101".U -> s1decode_opfvf(funct6, vs2, vs1, vd)
+      )
+    )
   }
 }
 
@@ -384,15 +656,16 @@ object RvvS1DecodeInstruction extends RvvS1DecodeInstructionBase {
   def apply(inst: UInt): Valid[RvvS1DecodedInstruction] = {
     // All instructions are 32 bits and all have 7-bit opcodes.
     val opcode = inst(6, 0)
-    val bits = inst(31, 7)
-    MuxLookup(opcode, invalid())(Seq(
-      "b1010111".U -> s1decode_opv(bits),
-      "b0000111".U -> invalid(),  // TODO LOAD-FP
-      "b0100111".U -> invalid(),  // TODO STORE-FP
-    ))
+    val bits   = inst(31, 7)
+    MuxLookup(opcode, invalid())(
+      Seq(
+        "b1010111".U -> s1decode_opv(bits),
+        "b0000111".U -> invalid(), // TODO LOAD-FP
+        "b0100111".U -> invalid()  // TODO STORE-FP
+      )
+    )
   }
 }
-
 
 object RvvS1DecodeCompressedInstruction extends RvvS1DecodeInstructionBase {
   // RVV is an extension and does not directly handle undefined (illegal)
@@ -400,11 +673,13 @@ object RvvS1DecodeCompressedInstruction extends RvvS1DecodeInstructionBase {
   // cores, and never exposed to sw.
   def apply(inst: RvvCompressedInstruction): Valid[RvvS1DecodedInstruction] = {
     // All instructions are 2-bit opcode plus 25 bits for further decoding.
-    MuxLookup(inst.opcode, invalid())(Seq(
-      RvvCompressedOpcode.RVVLOAD -> invalid(),  // TODO: implement this
-      RvvCompressedOpcode.RVVSTORE -> invalid(),  // TODO: implement this
-      RvvCompressedOpcode.RVVALU -> s1decode_opv(inst.bits),
-    ))
+    MuxLookup(inst.opcode, invalid())(
+      Seq(
+        RvvCompressedOpcode.RVVLOAD  -> invalid(), // TODO: implement this
+        RvvCompressedOpcode.RVVSTORE -> invalid(), // TODO: implement this
+        RvvCompressedOpcode.RVVALU   -> s1decode_opv(inst.bits)
+      )
+    )
   }
 
   def apply(inst: Valid[RvvCompressedInstruction]): Valid[RvvS1DecodedInstruction] = {

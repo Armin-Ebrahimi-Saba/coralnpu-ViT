@@ -1,14 +1,19 @@
 `ifndef HDL_VERILOG_RVV_DESIGN_RVV_DEFINE_SVH
 `define HDL_VERILOG_RVV_DESIGN_RVV_DEFINE_SVH
 
-`ifndef RVV_CONFIG_SVH
-`ifndef RVV_CONFIG_SVH
-`include "rvv_backend_config.svh"
+`ifdef TB_SUPPORT
+  `ifndef RVVI_ON
+    `define RVVI_ON
+  `endif
 `endif
-`endif 
 
 // number of scalar core issue lane
 `define ISSUE_LANE              4
+`define INST_LANE               4
+
+`define REGIDX_WIDTH            5
+
+`define RV32F_ON
 
 // multi-issue and multi-read-ports of VRF
 `ifdef DISPATCH3
@@ -29,10 +34,11 @@
   `define PMTRDT_RS_DEPTH       4
   `define MUL_RS_DEPTH          8
   `define DIV_RS_DEPTH          4
-  `define FMA_RS_DEPTH          8
+  `define FALU_RS_DEPTH         8
   `define FRDT_RS_DEPTH         4
   `define LSU_RS_DEPTH          4
-  `define ROB_DEPTH             8
+  `define LSUMAP_DEPTH          8
+  `define ROB_DEPTH             16
 
 `else  // DISPATCH2
   // the max number of instructions are decoded per cycle in DE stage
@@ -77,9 +83,10 @@
   `define PMTRDT_RS_DEPTH       2   // floor = NUM_DP_UOP
   `define MUL_RS_DEPTH          2   // floor = max(NUM_DP_UOP, NUM_MUL)
   `define DIV_RS_DEPTH          2   // floor = NUM_DP_UOP
-  `define FMA_RS_DEPTH          4   // unused, Zve32f off
+  `define FALU_RS_DEPTH         4   // unused, Zve32f off
   `define FRDT_RS_DEPTH         4   // unused, Zve32f off
   `define LSU_RS_DEPTH          2   // floor = max(NUM_DP_UOP, NUM_LSU)
+  `define LSUMAP_DEPTH          8   // upstream value, not yet measured here
   `define ROB_DEPTH             4   // floor = NUM_RT_UOP
 `endif
 
@@ -105,26 +112,30 @@
 `define NUM_LSU                 2
 `define NUM_ALU                 2
 `define NUM_MUL                 2
-// TODO: split NUM_PMTRDT into NUM_PMT and NUM_RDT
 `define NUM_PMTRDT              1
 `define NUM_DIV                 1
 
 `ifdef ZVE32F_ON
-  `define NUM_FMA               2
+  `define NUM_FALU              2
   `define NUM_FRDT              1
   `define NUM_FDIV              1
   `define NUM_FSUB              4
-  `define NUM_ARI               (`NUM_ALU+`NUM_PMTRDT+`NUM_MUL+`NUM_DIV+`NUM_FMA)
-  `define NUM_PU                (`NUM_ARI+`NUM_LSU)
 `else
-  // Define FP variables even if not used
-  // TODO(derekjchow): Remove FP modules from chisel build once float is
-  // configurable.
-  `define NUM_FMA               0
-
-  `define NUM_ARI               (`NUM_ALU+`NUM_PMTRDT+`NUM_MUL+`NUM_DIV)
-  `define NUM_PU                (`NUM_ARI+`NUM_LSU)
+  `define NUM_FALU              0
+  `define NUM_FRDT              0
+  `define NUM_FDIV              0
+  `define NUM_FSUB              0
 `endif
+
+`ifdef ZVT_ON
+  `define NUM_VME               1
+`else
+  `define NUM_VME               0
+`endif
+
+`define NUM_ARI               (`NUM_ALU+`NUM_PMTRDT+`NUM_MUL+`NUM_DIV+`NUM_FALU+`NUM_VME)
+`define NUM_PU_NOPINGPONG       (`NUM_LSU+`NUM_VME)
+`define NUM_PU                  (`NUM_ARI+`NUM_LSU)
 
 `ifdef ARBITER_ON
 `define NUM_SMPORT              4
@@ -133,6 +144,12 @@
 `endif
 
 `define ROB_DEPTH_WIDTH         $clog2(`ROB_DEPTH)
+// Matches log2(p.retirementBufferSize) for retirementBufferSize = 16 in CoralNPU
+`ifdef RTBUF_DEPTH
+  `define ROB_TAG_WIDTH         $clog2(`RTBUF_DEPTH)
+`else
+  `define ROB_TAG_WIDTH         4
+`endif
 `define NUM_RT_UOP              4
 `define PC_WIDTH                32
 `define XLEN                    32
@@ -230,5 +247,39 @@
 // V0 mask regsiter index
 `define V0_INDEX                5'b00000
 
+// ZVT
+`ifdef ZVT_ON
+  `define ZVT_RS_DEPTH        (`ZVT_LMUL*2)
+  
+  `define NUM_MT              16
+  // 16 byte each subtile
+  `define SUBTILE_SIZE        16
+  `define NUM_BLK             4
+  
+  `define TE                  (`VLEN/8)
+
+  `ifdef ZVT_MAXCOMPUTING
+  `define COMPRATIO           1/4
+  `else       
+  `define COMPRATIO           4/`TE
+  `endif 
+
+  `ifdef ZVT_MAXCOMPUTING
+  `define PROCESS_DELAY       4
+  `define NUM_PE              (`TE*`TE/4)
+  `else
+  `define PROCESS_DELAY       (`TE/4)
+  `define NUM_PE              (4*`TE)
+  `endif
+  `define ZVT_LMUL            (`WORD_WIDTH*`TE/`VLEN)
+  // The quantity of subtile for each acc
+  `define NUM_SUBTILE         (`TE*`TE/`SUBTILE_SIZE)
+  // The quantity of subtile ports for each block
+  `ifdef ZVT_MAXCOMPUTING
+  `define NUM_BLKPORT         (((`TE + 15) / 16) * `TE/4)
+  `else
+  `define NUM_BLKPORT         (`TE/4)
+  `endif
+`endif // ZVT_ON
 
 `endif // HDL_VERILOG_RVV_DESIGN_RVV_DEFINE_SVH

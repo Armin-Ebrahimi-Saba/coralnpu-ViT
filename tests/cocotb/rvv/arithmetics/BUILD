@@ -12,9 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("//rules:coralnpu_v2.bzl", "coralnpu_v2_binary")
+load("//rules:coralnpu_v2.bzl", "collect_coralnpu_elfs", "coralnpu_v2_binary")
 load("//rules:utils.bzl", "template_rule")
-load("//tests/cocotb/rvv/arithmetics:rvv_arithmetic.bzl", "rvv_arithmetic_test", "rvv_reduction_test", "rvv_widen_arithmetic_test")
+load("//tests/cocotb/rvv/arithmetics:rvv_arithmetic.bzl", "bfloat16_arithmetic_test", "bfloat16_ops_test", "rvv_arithmetic_test", "rvv_reduction_test", "rvv_widen_arithmetic_test")
 load("//tests/cocotb:build_defs.bzl", "RVV_VLEN")
 
 package(default_visibility = ["//visibility:public"])
@@ -24,7 +24,7 @@ RM_VALS = {
     "rtz": "1",
     "rdn": "2",
     "rup": "3",
-    "rmm": "4"
+    "rmm": "4",
 }
 
 MATH_OPS = [
@@ -230,7 +230,6 @@ template_rule(
     },
 )
 
-
 template_rule(
     rvv_arithmetic_test,
     {
@@ -255,14 +254,17 @@ template_rule(
                 "#define TEST_UNARY" if op in ["fsqrt"] else "",
                 "#define TEST_FLOAT",
                 "#define SIGN_f 2",
-                "#define TEST_RM {}".format(RM_VALS[rm])
+                "#define TEST_RM {}".format(RM_VALS[rm]),
             ]),
             "in_data_size": "16",
             "out_data_size": "16",
         }
         for (op, sew, sign, dtype, vl) in FLOAT_MATH_OP_TYPE_PAIRS
         for rm in RM_VALS.keys()
-        if not (op in ["frsub", "frdiv"])
+        if not (op in [
+            "frsub",
+            "frdiv",
+        ])
     },
 )
 
@@ -322,7 +324,6 @@ template_rule(
     },
 )
 
-
 template_rule(
     coralnpu_v2_binary,
     {
@@ -331,7 +332,10 @@ template_rule(
         }
         for (op, _, sign, dtype, _) in FLOAT_MATH_OP_TYPE_PAIRS
         for rm in RM_VALS.keys()
-        if not (op in ["frsub", "frdiv"])
+        if not (op in [
+            "frsub",
+            "frdiv",
+        ])
     },
 )
 
@@ -360,6 +364,44 @@ template_rule(
         "vnsrl_test": {
             "srcs": ["vnsrl_test.cc"],
         },
+    },
+)
+
+BF16_OPS = [
+    "mac_vv",
+    "mac_vf",
+    "pipeline",
+    "strided",
+    "indexed",
+]
+
+BF16_LMULS = [
+    "mf2",
+    "m1",
+    "m2",
+    "m4",
+]
+
+template_rule(
+    bfloat16_ops_test,
+    {
+        "template_bf16_{}_{}".format(op, lmul): {
+            "math_op": op,
+            "lmul": lmul,
+        }
+        for op in BF16_OPS
+        for lmul in BF16_LMULS
+    },
+)
+
+template_rule(
+    coralnpu_v2_binary,
+    {
+        "rvv_bf16_{}_{}".format(op, lmul): {
+            "srcs": ["template_bf16_{}_{}".format(op, lmul)],
+        }
+        for op in BF16_OPS
+        for lmul in BF16_LMULS
     },
 )
 
@@ -536,42 +578,66 @@ SAME_TYPE_TERNARY_VX_CASES = [
     (
         "vfmacc_vf_test",
         "Vfmacc",
-        ["TEST_FLOAT", "TEST_TERNARY"],
+        [
+            "TEST_FLOAT",
+            "TEST_TERNARY",
+        ],
     ),
     (
         "vfnmacc_vf_test",
         "Vfnmacc",
-        ["TEST_FLOAT", "TEST_TERNARY"],
+        [
+            "TEST_FLOAT",
+            "TEST_TERNARY",
+        ],
     ),
     (
         "vfmadd_vf_test",
         "Vfmadd",
-        ["TEST_FLOAT", "TEST_TERNARY"],
+        [
+            "TEST_FLOAT",
+            "TEST_TERNARY",
+        ],
     ),
     (
         "vfnmadd_vf_test",
         "Vfnmadd",
-        ["TEST_FLOAT", "TEST_TERNARY"],
+        [
+            "TEST_FLOAT",
+            "TEST_TERNARY",
+        ],
     ),
     (
         "vfmsac_vf_test",
         "Vfmsac",
-        ["TEST_FLOAT", "TEST_TERNARY"],
+        [
+            "TEST_FLOAT",
+            "TEST_TERNARY",
+        ],
     ),
     (
         "vfnmsac_vf_test",
         "Vfnmsac",
-        ["TEST_FLOAT", "TEST_TERNARY"],
+        [
+            "TEST_FLOAT",
+            "TEST_TERNARY",
+        ],
     ),
     (
         "vfmsub_vf_test",
         "Vfmsub",
-        ["TEST_FLOAT", "TEST_TERNARY"],
+        [
+            "TEST_FLOAT",
+            "TEST_TERNARY",
+        ],
     ),
     (
         "vfnmsub_vf_test",
         "Vfnmsub",
-        ["TEST_FLOAT", "TEST_TERNARY"],
+        [
+            "TEST_FLOAT",
+            "TEST_TERNARY",
+        ],
     ),
 ]
 
@@ -1341,10 +1407,10 @@ filegroup(
         SAME_TYPE_BINARY_VX_CASES +
         SAME_TYPE_TERNARY_VX_CASES +
         WIDENING_BINARY_VX_CASES
-    ) for rm in (RM_VALS.keys() if "TEST_FLOAT" in extra_defines else [""])] +     ["{}_{}.elf".format(name, rm) for name, _, extra_defines in (
+    ) for rm in (RM_VALS.keys() if "TEST_FLOAT" in extra_defines else [""])] + ["{}_{}.elf".format(name, rm) for name, _, extra_defines in (
         FLOAT_MISC_CASES +
         FLOAT_CONVERT_CASES
-    ) for rm in RM_VALS.keys()] +     ["{}.elf".format(name) for name, _, extra_defines in (
+    ) for rm in RM_VALS.keys()] + ["{}.elf".format(name) for name, _, extra_defines in (
         SAME_TYPE_IMMEDIATE_VX_CASES +
         WIDENING_BINARY_WV_CASES +
         WIDENING_BINARY_WX_CASES +
@@ -1431,10 +1497,17 @@ filegroup(
         ":rvv_{}_{}_{}_m1.elf".format(op, dtype, rm)
         for (op, _, sign, dtype, _) in FLOAT_MATH_OP_TYPE_PAIRS
         for rm in RM_VALS.keys()
-        if not (op in ["frsub", "frdiv"])
+        if not (op in [
+            "frsub",
+            "frdiv",
+        ])
     ] + [
         "rvv_widen_{}_{}_{}.elf".format(op, in_dtype, out_dtype)
         for (op, _, in_dtype, out_dtype, _, _, _, _) in MATH_WIDEN_OP_TYPE_PAIRS
+    ] + [
+        ":rvv_bf16_{}_{}.elf".format(op, lmul)
+        for op in BF16_OPS
+        for lmul in BF16_LMULS
     ] + [
         "vnclip_test.elf",
         "vnclipu_test.elf",
@@ -1444,3 +1517,5 @@ filegroup(
         ":rvv_same_type_binary_vx_cases",
     ],
 )
+
+collect_coralnpu_elfs()

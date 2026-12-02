@@ -21,14 +21,14 @@ import org.scalatest.freespec.AnyFreeSpec
 class TlulToSramTest extends AnyFreeSpec with ChiselSim with TLULTestUtils {
   val p = new Parameters
   p.lsuDataBits = 128
-  val tlul_p = new TLULParameters(p)
+  val tlul_p = p.toTLUL()
 
   "TlulToSram should handle basic read/write" in {
     simulate(new Module {
       val io = IO(new Bundle {
         val tl = Flipped(new OpenTitanTileLink.Host2Device(tlul_p))
       })
-      val dut = Module(new TlulToSram(p, 10))
+      val dut = Module(new TlulToSram(tlul_p, 10))
       io.tl <> dut.io.tl
 
       // Mock SRAM (registered memory)
@@ -74,7 +74,7 @@ class TlulToSramTest extends AnyFreeSpec with ChiselSim with TLULTestUtils {
       val io = IO(new Bundle {
         val tl = Flipped(new OpenTitanTileLink.Host2Device(tlul_p))
       })
-      val dut = Module(new TlulToSram(p, 10))
+      val dut = Module(new TlulToSram(tlul_p, 10))
       io.tl <> dut.io.tl
 
       // Mock SRAM
@@ -123,7 +123,7 @@ class TlulToSramTest extends AnyFreeSpec with ChiselSim with TLULTestUtils {
       val io = IO(new Bundle {
         val tl = Flipped(new OpenTitanTileLink.Host2Device(tlul_p))
       })
-      val dut = Module(new TlulToSram(p, 10))
+      val dut = Module(new TlulToSram(tlul_p, 10))
       io.tl <> dut.io.tl
 
       // Mock SRAM: registered, rvalid is a one-cycle pulse, rdata echoes the
@@ -160,7 +160,10 @@ class TlulToSramTest extends AnyFreeSpec with ChiselSim with TLULTestUtils {
         dut.clock.step()
       }
       dut.io.tl.a.valid.poke(false.B)
-      assert(accepted >= 2, s"expected the adapter to pipeline, accepted only $accepted")
+      // Upstream's skid-buffer TlulToSram (865cf3f9) admits a request only when
+      // its response has somewhere to go, so with D stalled it holds exactly
+      // one. What matters is that nothing accepted is lost.
+      assert(accepted >= 1, s"adapter accepted nothing")
 
       // Let anything in flight land, then drain and check.
       dut.clock.step(4)
@@ -189,7 +192,7 @@ class TlulToSramTest extends AnyFreeSpec with ChiselSim with TLULTestUtils {
       val io = IO(new Bundle {
         val tl = Flipped(new OpenTitanTileLink.Host2Device(tlul_p))
       })
-      val dut = Module(new TlulToSram(p, 10))
+      val dut = Module(new TlulToSram(tlul_p, 10))
       io.tl <> dut.io.tl
       val rvalid = RegInit(false.B)
       dut.io.sram.rvalid := rvalid

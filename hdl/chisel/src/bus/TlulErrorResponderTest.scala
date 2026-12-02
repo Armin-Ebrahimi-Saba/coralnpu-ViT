@@ -22,7 +22,7 @@ import org.scalatest.freespec.AnyFreeSpec
 class TlulErrorResponderTest extends AnyFreeSpec with ChiselSim {
   val p = new Parameters
   p.lsuDataBits = 128
-  val tlul_p = new TLULParameters(p)
+  val tlul_p = p.toTLUL()
 
   // The error responder is the path an access to an unmapped address takes.
   // It exists so that such an access faults instead of hanging, which only

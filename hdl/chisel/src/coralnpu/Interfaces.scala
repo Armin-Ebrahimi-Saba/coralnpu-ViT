@@ -14,16 +14,16 @@
 
 package coralnpu
 
-import common.Fp32
+import common._
 import chisel3._
 import chisel3.util._
 
 class CsrInIO(p: Parameters) extends Bundle {
-  val value = Input(Vec(p.csrInCount, UInt(32.W)))
+  val value = Input(Vec(p.csrInCount, UInt(p.xlen.W)))
 }
 
 class CsrOutIO(p: Parameters) extends Bundle {
-  val value = Output(Vec(p.csrOutCount, UInt(32.W)))
+  val value = Output(Vec(p.csrOutCount, UInt(p.xlen.W)))
 }
 
 class CsrInOutIO(p: Parameters) extends Bundle {
@@ -36,14 +36,14 @@ class BranchTakenIO(p: Parameters) extends Bundle {
   val value = Output(UInt(p.programCounterBits.W))
 }
 
-class RegfileLinkPortIO extends Bundle {
+class RegfileLinkPortIO(p: Parameters) extends Bundle {
   val valid = Output(Bool())
-  val value = Output(UInt(32.W))
+  val value = Output(UInt(p.programCounterBits.W))
 }
 
 class RegfileBusPortIO(p: Parameters) extends Bundle {
-  val addr = Vec(p.instructionLanes, UInt(32.W))
-  val data = Vec(p.instructionLanes, UInt(32.W))
+  val addr = Vec(p.instructionLanes, UInt(p.lsuAddrBits.W))
+  val data = Vec(p.instructionLanes, UInt(p.xlen.W))
 }
 
 // When `valid` as asserted, `addr` must remain constant
@@ -52,7 +52,7 @@ class IBusIO(p: Parameters) extends Bundle {
   // Control Phase.
   val valid = Output(Bool())
   val ready = Input(Bool())
-  val addr = Output(UInt(p.fetchAddrBits.W))
+  val addr  = Output(UInt(p.fetchAddrBits.W))
   // Read Phase.
   val rdata = Input(UInt(p.fetchDataBits.W))
   // Fault information.
@@ -62,8 +62,8 @@ class IBusIO(p: Parameters) extends Bundle {
 }
 
 class FetchInstruction(p: Parameters) extends Bundle {
-  val addr = UInt(p.programCounterBits.W)
-  val inst = UInt(p.instructionBits.W)
+  val addr    = UInt(p.programCounterBits.W)
+  val inst    = UInt(p.instructionBits.W)
   val brchFwd = Bool()
 }
 
@@ -73,40 +73,64 @@ class FetchIO(p: Parameters) extends Bundle {
 
 abstract class FetchUnit(p: Parameters) extends Module {
   val io = IO(new Bundle {
-    val csr = new CsrInIO(p)
+    val csr      = new CsrInIO(p)
     val debug_pc = Flipped(Valid(UInt(p.fetchAddrBits.W)))
-    val ibus = new IBusIO(p)
-    val inst = new FetchIO(p)
-    val branch = Flipped(Vec(p.instructionLanes, new BranchTakenIO(p)))
-    val linkPort = Flipped(new RegfileLinkPortIO)
-    val iflush = Flipped(new IFlushIO(p))
-    val pc = UInt(p.fetchAddrBits.W)
-    val fault = Output(Valid(UInt(32.W)))
+    val ibus     = new IBusIO(p)
+    val inst     = new FetchIO(p)
+    val branch   = Flipped(Vec(p.instructionLanes, new BranchTakenIO(p)))
+    val linkPort = Flipped(new RegfileLinkPortIO(p))
+    val iflush   = Flipped(new IFlushIO(p))
+    val pc       = UInt(p.fetchAddrBits.W)
+    val fault    = Output(Valid(UInt(p.programCounterBits.W)))
   })
 }
 
-
-abstract class SRAM128(numEntries: Int, globalBaseAddr: Int = 0) extends BlackBox(Map(
-  "NUM_ENTRIES" -> chisel3.experimental.IntParam(numEntries),
-  "GLOBAL_BASE_ADDR" -> chisel3.experimental.IntParam(globalBaseAddr)
-)) {
+abstract class SRAM128(numEntries: Int, globalBaseAddr: Int = 0)
+    extends BlackBox(
+      Map(
+        "NUM_ENTRIES"      -> chisel3.experimental.IntParam(numEntries),
+        "GLOBAL_BASE_ADDR" -> chisel3.experimental.IntParam(globalBaseAddr)
+      )
+    ) {
   val addrWidth = log2Ceil(numEntries)
-  val io = IO(new Bundle {
-    val clock    = Input(Clock())
-    val enable   = Input(Bool())
-    val write    = Input(Bool())
-    val addr     = Input(UInt(addrWidth.W))
-    val wdata    = Input(UInt(128.W))
-    val wmask    = Input(UInt(16.W))
-    val rdata    = Output(UInt(128.W))
-    val rvalid   = Output(Bool())
+  val io        = IO(new Bundle {
+    val clock  = Input(Clock())
+    val enable = Input(Bool())
+    val write  = Input(Bool())
+    val addr   = Input(UInt(addrWidth.W))
+    val wdata  = Input(UInt(128.W))
+    val wmask  = Input(UInt(16.W))
+    val rdata  = Output(UInt(128.W))
+    val rvalid = Output(Bool())
   })
 }
 
 class FaultInfo(p: Parameters) extends Bundle {
   val write = Bool()
-  val addr = UInt(p.programCounterBits.W)
-  val epc  = UInt(p.programCounterBits.W)
+  val addr  = UInt(p.programCounterBits.W)
+  val epc   = UInt(p.programCounterBits.W)
+}
+
+class LsuFaultInfo(p: Parameters) extends Bundle {
+  val write  = Bool()
+  val addr   = UInt(p.programCounterBits.W)
+  val epc    = UInt(p.programCounterBits.W)
+  val vstart = Option.when(p.enableRvv)(Valid(UInt(log2Ceil(p.rvvVlen).W)))
+}
+
+object LsuFaultInfo {
+  def apply(p: Parameters)(
+    fault: Valid[FaultInfo],
+    vstart: Option[Valid[UInt]] = None
+  ): Valid[LsuFaultInfo] = {
+    val res = Wire(Valid(new LsuFaultInfo(p)))
+    res.valid      := fault.valid
+    res.bits.write := fault.bits.write
+    res.bits.addr  := fault.bits.addr
+    res.bits.epc   := fault.bits.epc
+    res.bits.vstart.foreach(v => v := vstart.getOrElse(MakeInvalid(0.U)))
+    res
+  }
 }
 
 class DBusIO(p: Parameters, bank: Boolean = false) extends Bundle {
@@ -114,120 +138,167 @@ class DBusIO(p: Parameters, bank: Boolean = false) extends Bundle {
   val valid = Output(Bool())
   val ready = Input(Bool())
   val write = Output(Bool())
-  val pc   = Output(UInt(32.W))
-  val addr = Output(UInt((p.lsuAddrBits - (if (bank) 1 else 0)).W))
-  val adrx = Output(UInt((p.lsuAddrBits - (if (bank) 1 else 0)).W))
-  val size = Output(UInt(p.dbusSize.W))
+  val pc    = Output(UInt(p.programCounterBits.W))
+  val addr  = Output(UInt((p.lsuAddrBits - (if (bank) 1 else 0)).W))
+  val adrx  = Output(UInt((p.lsuAddrBits - (if (bank) 1 else 0)).W))
+  val size  = Output(UInt(p.dbusSize.W))
   val wdata = Output(UInt(p.lsuDataBits.W))
   val wmask = Output(UInt((p.lsuDataBits / 8).W))
   // Read Phase.
   val rdata = Input(UInt(p.lsuDataBits.W))
 }
 
+// TODO: add txid
+class DBus2Resp(p: Parameters) extends Bundle {
+  val rdata = UInt(p.lsuDataBits.W)
+  val fault = Bool()
+}
+
+// TODO: add txid
+class DBus2IO(p: Parameters, bank: Boolean = false) extends Bundle {
+  // Control Phase.
+  val ctrl = Decoupled(new Bundle {
+    val write = Bool()
+    val pc    = UInt(32.W)
+    val addr  = UInt((p.lsuAddrBits - (if (bank) 1 else 0)).W)
+    val adrx  = UInt((p.lsuAddrBits - (if (bank) 1 else 0)).W)
+    val size  = UInt(p.dbusSize.W)
+    val wdata = UInt(p.lsuDataBits.W)
+    val wmask = UInt(p.lsuDataBytes.W)
+  })
+  // Response Phase
+  val resp = Flipped(Decoupled(new DBus2Resp(p)))
+}
+
 class EBusIO(p: Parameters) extends Bundle {
-  val dbus = new DBusIO(p)
+  val dbus     = new DBusIO(p)
   val internal = Output(Bool())
-  val fault = Flipped(Valid(new FaultInfo(p)))
+  val fault    = Flipped(Valid(new FaultInfo(p)))
 }
 
 class IFlushIO(p: Parameters) extends Bundle {
-  val valid = Output(Bool())
-  val pcNext = Output(UInt(32.W))
-  val ready = Input(Bool())
+  val valid  = Output(Bool())
+  val pcNext = Output(UInt(p.programCounterBits.W))
+  val ready  = Input(Bool())
 }
 
 class DFlushIO(p: Parameters) extends Bundle {
   val valid = Output(Bool())
   val ready = Input(Bool())
-  val all   = Output(Bool())  // all=0, see io.dbus.addr for line address.
-  val clean = Output(Bool())  // clean and flush
+  val all   = Output(Bool()) // all=0, see io.dbus.addr for line address.
+  val clean = Output(Bool()) // clean and flush
+
+  def fire: Bool = valid && ready
 }
 
 class RetirementBufferDebugIO(p: Parameters) extends Bundle {
-  val inst = Vec(p.retirementBufferSize, Valid(new Bundle {
-    val pc = UInt(32.W)
-    val inst = UInt(32.W)
-    val idx = UInt(p.retirementBufferIdxWidth.W)
-    val data = if (p.enableRvv) UInt(p.rvvVlen.W) else UInt(32.W)
-    val vecWrites = Option.when(p.enableRvv)(Vec(8, Valid(new Bundle {
-      val data = UInt(p.rvvVlen.W)
-      val idx = UInt(5.W)
-    })))
-    val trap = Bool()
-  }))
+  val inst = Vec(
+    p.retirementLanes,
+    Valid(new Bundle {
+      val pc        = UInt(p.programCounterBits.W)
+      val inst      = UInt(p.instructionBits.W)
+      val idx       = UInt(p.retirementBufferIdxWidth.W)
+      val data      = if (p.enableRvv) UInt(p.rvvVlen.W) else UInt(p.xlen.W)
+      val vecWrites = Option.when(p.enableRvv)(
+        Vec(
+          8,
+          Valid(new Bundle {
+            val data = UInt(p.rvvVlen.W)
+            val idx  = UInt(log2Ceil(p.rvvRegCount).W)
+          })
+        )
+      )
+      val trap = Bool()
+    })
+  )
 }
 
 // Debug signals for HDL development.
 class DebugIO(p: Parameters) extends Bundle {
-  val en = Output(UInt(4.W))
-  val addr = Vec(p.instructionLanes, UInt(32.W))
-  val inst = Vec(p.instructionLanes, UInt(32.W))
-  val cycles = Output(UInt(32.W))
+  val en     = Output(UInt(4.W))
+  val addr   = Vec(p.instructionLanes, UInt(p.programCounterBits.W))
+  val inst   = Vec(p.instructionLanes, UInt(p.instructionBits.W))
+  val cycles = Output(UInt(p.xlen.W))
 
   val dbus = Valid(new Bundle {
-    val addr = UInt(32.W)
+    val addr  = UInt(p.lsuAddrBits.W)
     val wdata = UInt(p.axi2DataBits.W)
     val write = Bool()
   })
 
-  val dispatch = Vec(p.instructionLanes, new Bundle {
-    val instFire = Bool()
-    val instAddr = UInt(32.W)
-    val instInst = UInt(32.W)
-  })
+  val dispatch = Vec(
+    p.instructionLanes,
+    new Bundle {
+      val instFire = Bool()
+      val instAddr = UInt(p.programCounterBits.W)
+      val instInst = UInt(p.instructionBits.W)
+    }
+  )
 
   val regfile = new Bundle {
     // At decode time, what registers the instructions will write to.
-    val writeAddr = Vec(p.instructionLanes, Valid(UInt(5.W)))
+    val writeAddr = Vec(p.instructionLanes, Valid(UInt(log2Ceil(p.scalarRegCount).W)))
     // Writeback to the register file.
-    val writeData = Vec(p.instructionLanes + 2, Valid(new Bundle {
-      val addr = UInt(5.W)
-      val data = UInt(32.W)
-    }))
+    val writeData = Vec(
+      p.instructionLanes + 2,
+      Valid(new Bundle {
+        val addr = UInt(log2Ceil(p.scalarRegCount).W)
+        val data = UInt(p.xlen.W)
+      })
+    )
   }
 
   val float = Option.when(p.enableFloat)(new Bundle {
     // Decode
-    val writeAddr = Valid(UInt(5.W))
+    val writeAddr = Valid(UInt(log2Ceil(p.floatRegCount).W))
     // Execute
-    val writeData = Vec(2, Valid(new Bundle {
-      val addr = UInt(32.W)
-      val data = UInt(32.W)
-    }))
+    val writeData = Vec(
+      2,
+      Valid(new Bundle {
+        val addr = UInt(log2Ceil(p.floatRegCount).W)
+        val data = UInt(p.xlen.W)
+      })
+    )
   })
 
   val rb = Output(new RetirementBufferDebugIO(p))
 }
 
-class RegfileReadDataIO extends Bundle {
+class RegfileReadDataIO(p: Parameters) extends Bundle {
   val valid = Output(Bool())
-  val data  = Output(UInt(32.W))
+  val data  = Output(UInt(p.xlen.W))
 }
 
-class RegfileWriteAddrIO extends Bundle {
+class RegfileWriteAddrIO(p: Parameters) extends Bundle {
   val valid = Input(Bool())
-  val addr  = Input(UInt(5.W))
+  val addr  = Input(UInt(log2Ceil(p.scalarRegCount).W))
 }
 
-class RegfileWriteDataIO extends Bundle {
-  val addr  = Input(UInt(5.W))
-  val data  = Input(UInt(32.W))
+class RegfileWriteDataIO(p: Parameters) extends Bundle {
+  val addr = Input(UInt(log2Ceil(p.scalarRegCount).W))
+  val data = Input(UInt(p.xlen.W))
+}
+
+class FloatRegfileWriteDataIO(p: Parameters) extends Bundle {
+  val addr = Input(UInt(log2Ceil(p.floatRegCount).W))
+  val data = Input(UInt(32.W))
 }
 
 class VectorWriteDataIO(p: Parameters) extends Bundle {
-  val addr  = Input(UInt(5.W))
-  val data  = Input(UInt(p.lsuDataBits.W))
-  val uop_pc = Input(UInt(32.W))
+  val addr           = Input(UInt(5.W))
+  val data           = Option.when(p.enableVerification)(Input(UInt(p.lsuDataBits.W)))
+  val uop_pc         = Option.when(p.enableVerification)(Input(UInt(32.W)))
   val last_uop_valid = Input(Bool())
+  val rob_tag        = Input(UInt(log2Ceil(p.retirementBufferSize).W))
 }
 
 class FabricIO(p: Parameters) extends Bundle {
-    val readDataAddr = Output(Valid(UInt(p.axi2AddrBits.W)))
-    val readData = Input(Valid(UInt(p.axi2DataBits.W)))
-    val writeDataAddr = Output(Valid(UInt(p.axi2AddrBits.W)))
-    val writeDataBits = Output(UInt(p.axi2DataBits.W))
-    val writeDataStrb = Output(UInt((p.axi2DataBits / 8).W))
-    val writeResp = Input(Bool())
+  val readDataAddr  = Output(Valid(UInt(p.axi2AddrBits.W)))
+  val readData      = Input(Valid(UInt(p.axi2DataBits.W)))
+  val writeDataAddr = Output(Valid(UInt(p.axi2AddrBits.W)))
+  val writeDataBits = Output(UInt(p.axi2DataBits.W))
+  val writeDataStrb = Output(UInt((p.axi2DataBits / 8).W))
+  val writeResp     = Input(Bool())
 }
 
 object CsrOp extends ChiselEnum {
@@ -236,50 +307,53 @@ object CsrOp extends ChiselEnum {
   val CSRRC = Value
 }
 
-class CsrCmd extends Bundle {
-  val addr = UInt(5.W)
+class CsrCmd(p: Parameters) extends Bundle {
+  val addr  = UInt(log2Ceil(p.scalarRegCount).W)
   val index = UInt(12.W)
-  val rs1 = UInt(5.W)
-  val op = CsrOp()
+  val rs1   = UInt(log2Ceil(p.scalarRegCount).W)
+  val op    = CsrOp()
 }
 
-class FRegfileRead extends Bundle {
+class FRegfileRead(p: Parameters) extends Bundle {
   val valid = Input(Bool())
-  val addr  = Input(UInt(5.W))
+  val addr  = Input(UInt(log2Ceil(p.floatRegCount).W))
   val data  = Output(new Fp32)
 }
 
-class FRegfileWrite extends Bundle {
+class FRegfileWrite(p: Parameters) extends Bundle {
   val valid = Input(Bool())
-  val addr  = Input(UInt(5.W))
+  val addr  = Input(UInt(log2Ceil(p.floatRegCount).W))
   val data  = Input(new Fp32)
 }
 
 class CoreDMIO(p: Parameters) extends Bundle {
-  val debug_req = Input(Bool())
+  val debug_req  = Input(Bool())
   val resume_req = Input(Bool())
-  val csr = Input(Valid(new CsrCmd))
-  val csr_rs1 = Input(UInt(32.W))
-  val csr_rd = Output(Valid(UInt(32.W)))
-  val scalar_rd = Flipped(Decoupled(new RegfileWriteDataIO))
-  val scalar_rs = new Bundle {
-    val idx = Input(UInt(5.W))
-    val data = Output(UInt(32.W))
+  val csr        = Input(Valid(new CsrCmd(p)))
+  val csr_rs1    = Input(UInt(p.xlen.W))
+  val csr_rd     = Output(Valid(UInt(p.xlen.W)))
+  val scalar_rd  = Flipped(Decoupled(new RegfileWriteDataIO(p)))
+  val scalar_rs  = new Bundle {
+    val idx  = Input(UInt(log2Ceil(p.scalarRegCount).W))
+    val data = Output(UInt(p.xlen.W))
   }
-  val float_rd = Option.when(p.enableFloat)(new FRegfileWrite)
-  val float_rs = Option.when(p.enableFloat)(new FRegfileRead)
+  val float_rd   = Option.when(p.enableFloat)(new FRegfileWrite(p))
+  val float_rs   = Option.when(p.enableFloat)(new FRegfileRead(p))
   val debug_mode = Output(Bool())
 }
 
 class CsrTraceIO(p: Parameters) extends Bundle {
   val valid = Bool()
-  val addr = UInt(12.W)
-  val data = UInt(32.W)
+  val addr  = UInt(12.W)
+  val data  = UInt(p.xlen.W)
 }
 
-class FaultManagerOutput extends Bundle {
-  val mepc = UInt(32.W)
-  val mtval = UInt(32.W)
-  val mcause = UInt(32.W)
-  val decode = Bool()
+class FaultManagerOutput(p: Parameters) extends Bundle {
+  val mepc    = UInt(p.programCounterBits.W)
+  val mtval   = UInt(p.xlen.W)
+  val mcause  = UInt(p.xlen.W)
+  val decode  = Bool()
+  val is_rvv  = Option.when(p.enableRvv)(Bool())
+  val rob_tag = Option.when(p.enableRvv)(UInt(4.W))
+  val vstart  = Option.when(p.enableRvv)(Valid(UInt(log2Ceil(p.rvvVlen).W)))
 }

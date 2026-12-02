@@ -16,10 +16,24 @@
 #
 
 load("@bazel_tools//tools/build_defs/repo:git.bzl", "git_repository")
-load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive", "http_file")
 load("@bazel_tools//tools/build_defs/repo:utils.bzl", "maybe")
 
 def coralnpu_repos():
+    http_archive(
+        name = "uvm",
+        urls = ["https://github.com/chipsalliance/uvm-verilator/archive/5a37baacfed0722b523b05decc9b94fe3e9efbe4.tar.gz"],
+        sha256 = "2c5b24ac5d6527824ca62f30c0c6695e4779481ad835d84a9ad1da85300a1b27",
+        strip_prefix = "uvm-verilator-5a37baacfed0722b523b05decc9b94fe3e9efbe4",
+        build_file_content = """
+filegroup(
+    name = "uvm_src",
+    srcs = glob(["**"]),
+    visibility = ["//visibility:public"],
+)
+""",
+    )
+
     http_archive(
         name = "bazel_skylib",
         sha256 = "3b5b49006181f5f8ff626ef8ddceaa95e9bb8ad294f7b5d7b11ea9f7ddaf8c59",
@@ -31,9 +45,9 @@ def coralnpu_repos():
 
     http_archive(
         name = "com_google_absl",
-        urls = ["https://github.com/abseil/abseil-cpp/releases/download/20250127.1/abseil-cpp-20250127.1.tar.gz"],
-        sha256 = "b396401fd29e2e679cace77867481d388c807671dc2acc602a0259eeb79b7811",
-        strip_prefix = "abseil-cpp-20250127.1",
+        urls = ["https://github.com/abseil/abseil-cpp/archive/refs/tags/20260526.0.tar.gz"],
+        sha256 = "6e1aee535473414164bf83e4ebc40240dec71a4701f8a642d906e95bea1aea0c",
+        strip_prefix = "abseil-cpp-20260526.0",
     )
 
     http_archive(
@@ -48,22 +62,34 @@ def coralnpu_repos():
     http_archive(
         name = "rules_java",
         urls = [
-            "https://github.com/bazelbuild/rules_java/releases/download/7.12.5/rules_java-7.12.5.tar.gz",
+            "https://github.com/bazelbuild/rules_java/releases/download/8.14.0/rules_java-8.14.0.tar.gz",
         ],
-        sha256 = "17b18cb4f92ab7b94aa343ce78531b73960b1bed2ba166e5b02c9fdf0b0ac270",
+        sha256 = "bbe7d94360cc9ed4607ec5fd94995fd1ec41e84257020b6f09e64055281ecb12",
     )
 
     http_archive(
         name = "com_google_protobuf",
-        strip_prefix = "protobuf-29.6",
-        sha256 = "877bf9f880631aa31daf2c09896276985696728137fcd43cc534a28c5566d9ba",
-        url = "https://github.com/protocolbuffers/protobuf/releases/download/v29.6/protobuf-29.6.tar.gz",
+        strip_prefix = "protobuf-35.1",
+        sha256 = "f0b6838e7522a8da96126d487068c959bc624926368f3024ac8fd03abd0a1ac4",
+        url = "https://github.com/protocolbuffers/protobuf/releases/download/v35.1/protobuf-35.1.tar.gz",
+        repo_mapping = {
+            "@abseil-cpp": "@com_google_absl",
+        },
+    )
+
+    http_archive(
+        name = "com_googlesource_code_re2",
+        sha256 = "87f6029d2f6de8aa023654240a03ada90e876ce9a4676e258dd01ea4c26ffd67",
+        strip_prefix = "re2-2025-11-05",
+        url = "https://github.com/google/re2/releases/download/2025-11-05/re2-2025-11-05.tar.gz",
+        repo_mapping = {
+            "@abseil-cpp": "@com_google_absl",
+        },
     )
 
     http_archive(
         name = "rules_pkg",
         urls = [
-            "https://mirror.bazel.build/github.com/bazelbuild/rules_pkg/releases/download/1.2.0/rules_pkg-1.2.0.tar.gz",
             "https://github.com/bazelbuild/rules_pkg/releases/download/1.2.0/rules_pkg-1.2.0.tar.gz",
         ],
         sha256 = "b5c9184a23bb0bcff241981fd9d9e2a97638a1374c9953bb1808836ce711f990",
@@ -71,9 +97,9 @@ def coralnpu_repos():
 
     http_archive(
         name = "rules_proto",
-        urls = ["https://github.com/bazelbuild/rules_proto/archive/f7a30f6f80006b591fa7c437fe5a951eb10bcbcf.zip"],
-        sha256 = "a4382f78723af788f0bc19fd4c8411f44ffe0a72723670a34692ffad56ada3ac",
-        strip_prefix = "rules_proto-f7a30f6f80006b591fa7c437fe5a951eb10bcbcf",
+        urls = ["https://github.com/bazelbuild/rules_proto/releases/download/7.1.0/rules_proto-7.1.0.tar.gz"],
+        sha256 = "14a225870ab4e91869652cfd69ef2028277fc1dc4910d65d353b62d6e0ae21f4",
+        strip_prefix = "rules_proto-7.1.0",
     )
 
     http_archive(
@@ -87,9 +113,9 @@ def coralnpu_repos():
 
     http_archive(
         name = "pybind11_bazel",
-        urls = ["https://github.com/pybind/pybind11_bazel/releases/download/v2.11.1/pybind11_bazel-2.11.1.tar.gz"],
-        strip_prefix = "pybind11_bazel-2.11.1",
-        sha256 = "e8355ee56c2ff772334b4bfa22be17c709e5573f6d1d561c7176312156c27bd4",
+        urls = ["https://github.com/pybind/pybind11_bazel/releases/download/v2.13.6/pybind11_bazel-2.13.6.tar.gz"],
+        strip_prefix = "pybind11_bazel-2.13.6",
+        sha256 = "cae680670bfa6e82703c03f2a3c995408cdcbf43616d7bdd198ef45d3c327731",
     )
 
     http_archive(
@@ -105,7 +131,7 @@ def coralnpu_repos2():
 
     http_archive(
         name = "pybind11",
-        build_file = "@pybind11_bazel//:pybind11.BUILD",
+        build_file = "@pybind11_bazel//:pybind11-BUILD.bazel",
         strip_prefix = "pybind11-3.0.1",
         urls = ["https://github.com/pybind/pybind11/archive/v3.0.1.zip"],
         sha256 = "20fb420fe163d0657a262a8decb619b7c3101ea91db35f1a7227e67c426d4c7e",
@@ -134,6 +160,19 @@ def coralnpu_repos2():
             "@coralnpu_hw//third_party/rules_hdl:0008-Use-glob-for-verilator_bin-data-files.patch",
             "@coralnpu_hw//third_party/rules_hdl:0009-Suppress-Verilator-C-warnings.patch",
             "@coralnpu_hw//third_party/rules_hdl:0010-Fix-ParseDict-to-handle-space-separated-lists.patch",
+            "@coralnpu_hw//third_party/rules_hdl:0011-Support-location-expansion-in-build-args.patch",
+            "@coralnpu_hw//third_party/rules_hdl:0012-Fix-runfiles-collection-for-direct-files.patch",
+            "@coralnpu_hw//third_party/rules_hdl:0013-Support-pre-compiled-VCS-models.patch",
+            "@coralnpu_hw//third_party/rules_hdl:0014-Remove-deprecated-path-attr-from-bison-filegroup.patch",
+            "@coralnpu_hw//third_party/rules_hdl:0015-Use-short_path-for-python-runfiles-resolution.patch",
+            "@coralnpu_hw//third_party/rules_hdl:0016-Add-V3AstNodeStmt-and-V3Dfg-gen-clone-cases-to-verilator.patch",
+            "@coralnpu_hw//third_party/rules_hdl:0017-Clean-up-WAVES-env-var-to-avoid-spurious-traces.patch",
+            "@coralnpu_hw//third_party/rules_hdl:0018-Fix-python-runfiles-resolution-for-manifest-only.patch",
+            # Patch 0019 injects a python runfiles fix (via PYTHONPATH/sitecustomize.py)
+            # to resolve ValueError crashes during manifest-only/unsandboxed runs.
+            # See third_party/python_runfiles_fix/sitecustomize.py for a detailed explanation.
+            # Can be removed when rules_hdl supports manifest-only runs natively.
+            "@coralnpu_hw//third_party/rules_hdl:0019-Inject-python-runfiles-fix-to-PYTHONPATH.patch",
         ],
         patch_args = ["-p1"],
     )
@@ -224,16 +263,19 @@ filegroup(
 def cvfpu_repos():
     http_archive(
         name = "cvfpu",
-        urls = ["https://github.com/openhwgroup/cvfpu/archive/58ca3c376beb914b2b80b811d4b270c063d4e6f7.zip"],
-        sha256 = "1c31ca538f7624fe0abf082d784553ed5afe0cf209f34c26209fa2f9c4878521",
+        urls = ["https://github.com/openhwgroup/cvfpu/archive/bb65bdedd07711dfd41c621382f940a5cbb93046.zip"],
+        sha256 = "0723e6a6feb8e033679d2f9145f99ee4fb26c80e67b3662a8eec9b61bd30f6cc",
         build_file = "@coralnpu_hw//third_party/cvfpu:BUILD.bazel",
-        strip_prefix = "cvfpu-58ca3c376beb914b2b80b811d4b270c063d4e6f7",
+        strip_prefix = "cvfpu-bb65bdedd07711dfd41c621382f940a5cbb93046",
         patches = [
             "@coralnpu_hw//third_party/cvfpu:0001-Fix-max_num_lanes-issue-in-DC.patch",
             "@coralnpu_hw//third_party/cvfpu:0002-Remove-SVH-includes.patch",
             "@coralnpu_hw//third_party/cvfpu:0003-Fill-in-unreachable-state-in-fpnew_divsqrt_th_32-fsm.patch",
             "@coralnpu_hw//third_party/cvfpu:0004-Remove-ternary-operator-from-pkg-causing-dc-crash.patch",
             "@coralnpu_hw//third_party/cvfpu:0005-Fix-fsm-complete.patch",
+            "@coralnpu_hw//third_party/cvfpu:0006-Fix-syn-tool-compatibility-issues.patch",
+            "@coralnpu_hw//third_party/cvfpu:0007-Fix-nan-boxing-divsqrt.patch",
+            "@coralnpu_hw//third_party/cvfpu:0008-Fix-num-lanes-multifmt-slice.patch",
         ],
         patch_args = ["-p1"],
     )
@@ -277,6 +319,7 @@ def fpga_repos():
         patches = [
             "@coralnpu_hw//fpga:0001-Export-hw-ip_templates.patch",
             "@coralnpu_hw//fpga:0002-Use-hermetic-verilator-in-fusesoc-build.patch",
+            "@coralnpu_hw//fpga:0003-Support-vivado-elab-in-fusesoc-build.patch",
         ],
         patch_args = ["-p1"],
     )
@@ -314,18 +357,62 @@ def tflite_repos():
 def mpact_repos():
     http_archive(
         name = "com_google_mpact-riscv",
-        sha256 = "b88d38251c716cd8cb6e9dbdd73161074924a3d40de18873d714eef98ad5529f",
-        strip_prefix = "mpact-riscv-cd69512240fb2957be2771aeb71fd994bac7b247",
-        url = "https://github.com/google/mpact-riscv/archive/cd69512240fb2957be2771aeb71fd994bac7b247.tar.gz",
+        sha256 = "38faef26745f34a82de0daf3b65a207c8d2ecf825f37484a4a27132512583574",
+        strip_prefix = "mpact-riscv-cb68bd4a2cb80dea24d9760dc6397b5854ea41bd",
+        url = "https://github.com/google/mpact-riscv/archive/cb68bd4a2cb80dea24d9760dc6397b5854ea41bd.tar.gz",
         patches = [
             "@coralnpu_hw//third_party:mpact-riscv-openat.patch",
+            "@coralnpu_hw//third_party/patches:mpact_riscv_vector_memory.patch",
+            "@coralnpu_hw//third_party/patches:mpact_riscv_vstart_trap.patch",
+            "@coralnpu_hw//third_party/patches:mpact_riscv_vrgather.patch",
+            "@coralnpu_hw//third_party/patches:mpact_riscv_fma_underflow.patch",
+            "@coralnpu_hw//third_party/patches:mpact_riscv_rmm_helpers.patch",
+            "@coralnpu_hw//third_party/patches:mpact_riscv_rmm_f_instructions.patch",
         ],
         patch_args = ["-p1"],
     )
 
     http_archive(
         name = "coralnpu_mpact",
-        urls = ["https://github.com/google-coral/coralnpu-mpact/archive/a1d219efd49a36b8744af29df23ab06dd6c021c6.zip"],
-        sha256 = "23cf70ac2ca31f9c56fc140959298524d5db2f003fe4fdfe3552081048cbf934",
-        strip_prefix = "coralnpu-mpact-a1d219efd49a36b8744af29df23ab06dd6c021c6",
+        urls = ["https://github.com/google-coral/coralnpu-mpact/archive/e2a26e6d983f13d4c10875e4e5878a6171c04a06.zip"],
+        sha256 = "426328af9681929b262147538e61c7b6545bebf70e4db2d483c94d9613ac5909",
+        strip_prefix = "coralnpu-mpact-e2a26e6d983f13d4c10875e4e5878a6171c04a06",
+        workspace_file = "@coralnpu_hw//third_party/coralnpu_mpact:WORKSPACE",
+        patches = ["@coralnpu_hw//third_party/coralnpu_mpact:0002-Patch-mpact_riscv-WORKSPACE.patch"],
+        patch_args = ["-p1"],
+    )
+
+def uvm_verilator_repos():
+    git_repository(
+        name = "uvm-verilator",
+        remote = "https://github.com/chipsalliance/uvm-verilator",
+        tag = "uvm-1.2",
+        build_file_content = """
+package(default_visibility = ["//visibility:public"])
+exports_files(glob(["**/*"]))
+filegroup(
+    name = "all_srcs",
+    srcs = glob([
+        "**/*",
+    ]),
+)
+        """,
+        patch_cmds = [
+            "git fetch --all",
+            "git cherry-pick -n --strategy=recursive -X theirs 5a37baacfed0722b523b05decc9b94fe3e9efbe4",
+        ],
+    )
+
+    http_file(
+        name = "cc_static_library_external",
+        downloaded_file_path = "cc_static_libarary.bzl",
+        sha256 = "1287ce9f7e5fe31ad1b5937781531e4ab3f4656edabf650cca9ca720ceb31806",
+        urls = ["https://raw.githubusercontent.com/project-oak/oak/fcceea755f0274d3a0eb7c0461b30af3dc28e40a/cc/build_defs.bzl"],
+    )
+
+    http_file(
+        name = "svdpi_h_file",
+        downloaded_file_path = "svdpi.h",
+        sha256 = "2528c8e529b66dd8e795c8a0fee326166cc51f7dee8fc6a0c6c930534fc780a6",
+        urls = ["https://raw.githubusercontent.com/verilator/verilator/v5.028/include/vltstd/svdpi.h"],
     )
