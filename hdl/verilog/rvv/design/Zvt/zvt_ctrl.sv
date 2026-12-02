@@ -157,7 +157,6 @@ module zvt_ctrl (
   logic [$clog2(`EMUL_MAX)-1:0] uop_index; 
   logic [`VLEN-1:0]             vsrc, vdst;
 
-  logic [`NUM_BLKPORT-1:0][$clog2(`NUM_SUBTILE)-1:0]               partSubIdx32;
   logic [`NUM_BLK-1:0][`NUM_BLKPORT-1:0][$clog2(`NUM_MT)-1:0]      mvlsuReadMtIdx;
   logic [`NUM_BLK-1:0][`NUM_BLKPORT-1:0][$clog2(`NUM_SUBTILE)-1:0] mvlsuReadSubIdx;
   logic [`NUM_BLK-1:0][`NUM_BLKPORT-1:0][`SUBTILE_SIZE-1:0]        mvlsuWriteEn;  
@@ -282,7 +281,7 @@ module zvt_ctrl (
             mvlsuReadMtIdx[0][2*i  ]  = {tile[$clog2(`NUM_MT)-1:1], 1'b0};
             mvlsuReadMtIdx[0][2*i+1]  = {tile[$clog2(`NUM_MT)-1:1], 1'b1};
             mvlsuReadSubIdx[0][2*i  ] = ($clog2(`NUM_SUBTILE))'(index/4) + 
-                                        ($clog2(`NUM_SUBTILE))'({uop_index[0], i[$clog2(`TE/8)-1:0]}*`TE/4);
+                                        ($clog2(`NUM_SUBTILE))'((uop_index[0]*(`TE/8) + i)*`TE/4);
             mvlsuReadSubIdx[0][2*i+1] = mvlsuReadSubIdx[0][2*i];
                                  
 
@@ -311,7 +310,7 @@ module zvt_ctrl (
             // read
             mvlsuReadMtIdx[0][i]  = {tile[$clog2(`NUM_MT)-1:1], index[1]};
             mvlsuReadSubIdx[0][i] = ($clog2(`NUM_SUBTILE))'(index/4*`TE/4) + 
-                                    ($clog2(`NUM_SUBTILE))'({uop_index[0], i[$clog2(`TE/8)-1:0]});
+                                    ($clog2(`NUM_SUBTILE))'(uop_index[0]*(`TE/8) + i);
 
             vdst[i*2*`WORD_WIDTH+:2*`WORD_WIDTH] = {readData[0][i][({1'b1,index[0],2'b0})*`BYTE_WIDTH+:`WORD_WIDTH],
                                                     readData[0][i][({1'b0,index[0],2'b0})*`BYTE_WIDTH+:`WORD_WIDTH]};
@@ -329,98 +328,56 @@ module zvt_ctrl (
           end
         end      
       end
-      default: begin
-        for(int i=0; i<`TE/16; i++) begin
+      default: begin  // EEW32
+        // One vector register holds TE/4 int32 words and a subtile holds 2x2
+        // of them, so each read port serves one word pair: TE/8 ports per
+        // uop. Upstream looped i < TE/16 over groups of four words, which is
+        // empty at TE=8 (VLEN=64) -- int32 tiles could not be moved or
+        // stored at all. For TE >= 16 this is the same mapping with the same
+        // port numbering (port p here == port 2i+{0,1} there).
+        //
+        // e32 tile layout over its 4 MTs: MT[1] = row >= TE/2, MT[0] = col[1];
+        // subtile = ((row/2) % (TE/4))*(TE/4) + col/4; byte = {row[0], col[0], 2'b0}.
+        for(int p=0; p<`TE/8; p++) begin
+          automatic int first = uop_index[1:0]*(`TE/4) + 2*p;  // first element of this pair
           if(pattern) begin
-            // read
-            mvlsuReadMtIdx[0][2*i  ]  = {tile[$clog2(`NUM_MT)-1:2], uop_index[1], index[1]};
-            mvlsuReadMtIdx[0][2*i+1]  = mvlsuReadMtIdx[0][2*i];
-            mvlsuReadSubIdx[0][2*i  ] = ($clog2(`NUM_SUBTILE))'(index/4) + 
-                                        ($clog2(`NUM_SUBTILE))'(partSubIdx32[i]*`TE/4); 
-            mvlsuReadSubIdx[0][2*i+1] = ($clog2(`NUM_SUBTILE))'(index/4) + 
-                                        ($clog2(`NUM_SUBTILE))'({partSubIdx32[i][$clog2(`NUM_SUBTILE)-1:1],1'b1}*`TE/4);
+            // column `index`; elements are rows first, first+1
+            mvlsuReadMtIdx[0][p]  = {tile[$clog2(`NUM_MT)-1:2], uop_index[1], index[1]};
+            mvlsuReadSubIdx[0][p] = ($clog2(`NUM_SUBTILE))'(index/4) +
+                                    ($clog2(`NUM_SUBTILE))'(((first/2) % (`TE/4))*`TE/4);
 
-            vdst[i*4*`WORD_WIDTH+:4*`WORD_WIDTH] = {readData[0][2*i+1][({1'b0,index[0],2'b0}+4'd8)*`BYTE_WIDTH+:`WORD_WIDTH],
-                                                    readData[0][2*i+1][({1'b0,index[0],2'b0}     )*`BYTE_WIDTH+:`WORD_WIDTH],
-                                                    readData[0][2*i  ][({1'b0,index[0],2'b0}+4'd8)*`BYTE_WIDTH+:`WORD_WIDTH],
-                                                    readData[0][2*i  ][({1'b0,index[0],2'b0}     )*`BYTE_WIDTH+:`WORD_WIDTH]};
+            vdst[p*2*`WORD_WIDTH+:2*`WORD_WIDTH] = {readData[0][p][({1'b1,index[0],2'b0})*`BYTE_WIDTH+:`WORD_WIDTH],
+                                                    readData[0][p][({1'b0,index[0],2'b0})*`BYTE_WIDTH+:`WORD_WIDTH]};
             // write
-            mvlsuWriteSubIdx[0][2*i  ] = mvlsuReadSubIdx[0][2*i  ];
-            mvlsuWriteSubIdx[0][2*i+1] = mvlsuReadSubIdx[0][2*i+1];
+            mvlsuWriteSubIdx[0][p] = mvlsuReadSubIdx[0][p];
 
-            {mvlsuWriteEn[0][2*i+1][({1'b1,index[0],2'b0})+:4],
-             mvlsuWriteEn[0][2*i+1][({1'b0,index[0],2'b0})+:4],
-             mvlsuWriteEn[0][2*i  ][({1'b1,index[0],2'b0})+:4],
-             mvlsuWriteEn[0][2*i  ][({1'b0,index[0],2'b0})+:4]} = {{4{bodyTn[uop_index[1:0]*`TE/4+4*i+3]}},
-                                                                   {4{bodyTn[uop_index[1:0]*`TE/4+4*i+2]}},
-                                                                   {4{bodyTn[uop_index[1:0]*`TE/4+4*i+1]}},
-                                                                   {4{bodyTn[uop_index[1:0]*`TE/4+4*i  ]}}};
+            {mvlsuWriteEn[0][p][({1'b1,index[0],2'b0})+:4],
+             mvlsuWriteEn[0][p][({1'b0,index[0],2'b0})+:4]} = {{4{bodyTn[first+1]}},
+                                                               {4{bodyTn[first  ]}}};
 
-            {mvlsuWriteData[0][2*i+1][({1'b1,index[0],2'b0})*`BYTE_WIDTH+:`WORD_WIDTH],
-             mvlsuWriteData[0][2*i+1][({1'b0,index[0],2'b0})*`BYTE_WIDTH+:`WORD_WIDTH],
-             mvlsuWriteData[0][2*i  ][({1'b1,index[0],2'b0})*`BYTE_WIDTH+:`WORD_WIDTH],
-             mvlsuWriteData[0][2*i  ][({1'b0,index[0],2'b0})*`BYTE_WIDTH+:`WORD_WIDTH]} = vsrc[i*4*`WORD_WIDTH+:4*`WORD_WIDTH];
+            {mvlsuWriteData[0][p][({1'b1,index[0],2'b0})*`BYTE_WIDTH+:`WORD_WIDTH],
+             mvlsuWriteData[0][p][({1'b0,index[0],2'b0})*`BYTE_WIDTH+:`WORD_WIDTH]} = vsrc[p*2*`WORD_WIDTH+:2*`WORD_WIDTH];
           end
           else begin
-            // read
-            // TEW=32 punning: ptile = tile + 2*(row/(TE/2)) + col[1], and the
-            // subtile row is (row/2)%(TE/4) -- i.e. the partition bit is
-            // row's MSB (index[log2(TE/2)]), with the bits below it (down to
-            // bit 1) selecting the subtile row. This matches the PE array's
-            // addressing (BLKID[1] carries row/(TE/2), readMtId carries
-            // (row/2)%(TE/4)).
-            mvlsuReadMtIdx[0][2*i  ]  = {tile[$clog2(`NUM_MT)-1:2], index[$clog2(`TE/2)], 1'b0};
-            mvlsuReadMtIdx[0][2*i+1]  = {tile[$clog2(`NUM_MT)-1:2], index[$clog2(`TE/2)], 1'b1};
-            mvlsuReadSubIdx[0][2*i  ] = ($clog2(`NUM_SUBTILE))'(index[$clog2(`TE/2)-1:1]*`TE/4) +
-                                        partSubIdx32[i];
-            mvlsuReadSubIdx[0][2*i+1] = mvlsuReadSubIdx[0][2*i];
+            // row `index`; elements are columns first, first+1
+            mvlsuReadMtIdx[0][p]  = {tile[$clog2(`NUM_MT)-1:2], index[$clog2(`TE/2)], 1'(first/2)};
+            mvlsuReadSubIdx[0][p] = ($clog2(`NUM_SUBTILE))'(index[$clog2(`TE/2)-1:1]*`TE/4) +
+                                    ($clog2(`NUM_SUBTILE))'(first/4);
 
-            vdst[i*4*`WORD_WIDTH+:4*`WORD_WIDTH] = {readData[0][2*i+1][{index[0],3'b0}*`BYTE_WIDTH+:2*`WORD_WIDTH],
-                                                    readData[0][2*i  ][{index[0],3'b0}*`BYTE_WIDTH+:2*`WORD_WIDTH]};
+            vdst[p*2*`WORD_WIDTH+:2*`WORD_WIDTH] = readData[0][p][{index[0],3'b0}*`BYTE_WIDTH+:2*`WORD_WIDTH];
             // write
-            mvlsuWriteSubIdx[0][2*i  ] = mvlsuReadSubIdx[0][2*i];
-            mvlsuWriteSubIdx[0][2*i+1] = mvlsuReadSubIdx[0][2*i+1];
+            mvlsuWriteSubIdx[0][p] = mvlsuReadSubIdx[0][p];
 
-            {mvlsuWriteEn[0][2*i+1][{index[0],3'b0}+:8],
-             mvlsuWriteEn[0][2*i  ][{index[0],3'b0}+:8]} = {{4{bodyTn[uop_index[1:0]*`TE/4+4*i+3]}},
-                                                            {4{bodyTn[uop_index[1:0]*`TE/4+4*i+2]}},
-                                                            {4{bodyTn[uop_index[1:0]*`TE/4+4*i+1]}},
-                                                            {4{bodyTn[uop_index[1:0]*`TE/4+4*i]  }}};
+            mvlsuWriteEn[0][p][{index[0],3'b0}+:8] = {{4{bodyTn[first+1]}},
+                                                     {4{bodyTn[first  ]}}};
 
-            {mvlsuWriteData[0][2*i+1][{index[0],3'b0}*`BYTE_WIDTH+:2*`WORD_WIDTH],
-             mvlsuWriteData[0][2*i  ][{index[0],3'b0}*`BYTE_WIDTH+:2*`WORD_WIDTH]} = vsrc[i*4*`WORD_WIDTH+:4*`WORD_WIDTH];
+            mvlsuWriteData[0][p][{index[0],3'b0}*`BYTE_WIDTH+:2*`WORD_WIDTH] = vsrc[p*2*`WORD_WIDTH+:2*`WORD_WIDTH];
           end
         end
       end
     endcase
   end
   
-  generate
-    if(`TE==16) begin
-      always_comb begin
-        for(int i=0; i<`TE/16; i++) begin
-          if(pattern) begin
-            partSubIdx32[i] = ($clog2(`NUM_SUBTILE))'({uop_index[0], 1'b0});
-          end
-          else begin
-            partSubIdx32[i] = ($clog2(`NUM_SUBTILE))'(uop_index[1:0]); 
-          end
-        end
-      end
-    end
-    else begin
-      always_comb begin
-        for(int i=0; i<`TE/16; i++) begin
-          if(pattern) begin
-            partSubIdx32[i] = ($clog2(`NUM_SUBTILE))'({uop_index[0], i[$clog2(`TE/16)-1:0], 1'b0});
-          end
-          else begin
-            partSubIdx32[i] = ($clog2(`NUM_SUBTILE))'({uop_index[1:0], i[$clog2(`TE/16)-1:0]});
-          end
-        end
-      end
-    end
-  endgenerate
 
   // Zero
   logic [$clog2(`PROCESS_DELAY)-1:0]  cnt, cntMax;
@@ -444,43 +401,28 @@ module zvt_ctrl (
 
     case(uop[0].eew_mt)
       EEW8: begin
+        // One subtile row (TE/4 subtiles of 4x4 bytes) per cnt. Subtile
+        // column c goes to block c%4, port c/4. Upstream iterated j < TE/16
+        // ports with all four blocks each, which is empty at TE=8 (VLEN=64)
+        // so vtzero on an e8 tile did nothing; identical for TE >= 16.
         for(int i=0; i<`TE/4*`COMPRATIO; i++) begin
-          for(int j=0; j<`TE/4/4; j++) begin
-            zeroWriteMtIdx[0][`TE/4/4*i+j] = tile;
-            zeroWriteMtIdx[1][`TE/4/4*i+j] = tile;
-            zeroWriteMtIdx[2][`TE/4/4*i+j] = tile;
-            zeroWriteMtIdx[3][`TE/4/4*i+j] = tile;
-            
-            zeroWriteSubIdx[0][`TE/4/4*i+j] = (`SUBTILE_SIZE)'((`TE/4)*(`TE/4*`COMPRATIO)*cnt+`TE/4*i+4*j);
-            zeroWriteSubIdx[1][`TE/4/4*i+j] = (`SUBTILE_SIZE)'((`TE/4)*(`TE/4*`COMPRATIO)*cnt+`TE/4*i+4*j+'d1);
-            zeroWriteSubIdx[2][`TE/4/4*i+j] = (`SUBTILE_SIZE)'((`TE/4)*(`TE/4*`COMPRATIO)*cnt+`TE/4*i+4*j+'d2);
-            zeroWriteSubIdx[3][`TE/4/4*i+j] = (`SUBTILE_SIZE)'((`TE/4)*(`TE/4*`COMPRATIO)*cnt+`TE/4*i+4*j+'d3);
-            
-            zeroWriteEn[0][`TE/4/4*i+j] = {{4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i+3]}},
-                                           {4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i+2]}},
-                                           {4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i+1]}},
-                                           {4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i  ]}}} & {4{bodyTn[(16*j   )+:4]}}; 
-            zeroWriteEn[1][`TE/4/4*i+j] = {{4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i+3]}},                             
-                                           {4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i+2]}},                             
-                                           {4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i+1]}},                             
-                                           {4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i  ]}}} & {4{bodyTn[(16*j+4 )+:4]}};                    zeroWriteEn[2][`TE/4/4*i+j] = {{4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i+3]}},                             
-                                           {4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i+2]}},                             
-                                           {4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i+1]}},                             
-                                           {4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i  ]}}} & {4{bodyTn[(16*j+8 )+:4]}};
-            zeroWriteEn[3][`TE/4/4*i+j] = {{4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i+3]}},                             
-                                           {4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i+2]}},                             
-                                           {4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i+1]}},                             
-                                           {4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i  ]}}} & {4{bodyTn[(16*j+12)+:4]}};
-          end                                                                                                       
-        end                                                                                                         
-      end                                                                                                           
+          for(int c=0; c<`TE/4; c++) begin
+            zeroWriteMtIdx[c%4][`TE/16*i+c/4]  = tile;
+            zeroWriteSubIdx[c%4][`TE/16*i+c/4] = (`SUBTILE_SIZE)'((`TE/4)*(`TE/4*`COMPRATIO)*cnt+`TE/4*i+c);
+            zeroWriteEn[c%4][`TE/16*i+c/4]     = {{4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i+3]}},
+                                                  {4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i+2]}},
+                                                  {4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i+1]}},
+                                                  {4{bodyTm[(`TE/4*`COMPRATIO)*4*cnt+4*i  ]}}} & {4{bodyTn[(4*c)+:4]}};
+          end
+        end
+      end
       EEW16: begin
         for(int i=0; i<`TE/4*`COMPRATIO; i++) begin
           for(int j=0; j<`TE/4/2; j++) begin
-            zeroWriteMtIdx[0][`TE/4/2*i+j] = {tile[3:1], 1'b0};
-            zeroWriteMtIdx[1][`TE/4/2*i+j] = {tile[3:1], 1'b0};
-            zeroWriteMtIdx[2][`TE/4/2*i+j] = {tile[3:1], 1'b1};
-            zeroWriteMtIdx[3][`TE/4/2*i+j] = {tile[3:1], 1'b1};
+            zeroWriteMtIdx[0][`TE/4/2*i+j] = {tile[$clog2(`NUM_MT)-1:1], 1'b0};
+            zeroWriteMtIdx[1][`TE/4/2*i+j] = {tile[$clog2(`NUM_MT)-1:1], 1'b0};
+            zeroWriteMtIdx[2][`TE/4/2*i+j] = {tile[$clog2(`NUM_MT)-1:1], 1'b1};
+            zeroWriteMtIdx[3][`TE/4/2*i+j] = {tile[$clog2(`NUM_MT)-1:1], 1'b1};
             
             zeroWriteSubIdx[0][`TE/4/2*i+j] = (`SUBTILE_SIZE)'((`TE/4)*(`TE/4*`COMPRATIO)*cnt+`TE/4*i+2*j);
             zeroWriteSubIdx[1][`TE/4/2*i+j] = (`SUBTILE_SIZE)'((`TE/4)*(`TE/4*`COMPRATIO)*cnt+`TE/4*i+2*j+'d1);
@@ -537,10 +479,10 @@ module zvt_ctrl (
       default: begin  // EEW32
         for(int i=0; i<`TE/4*`COMPRATIO; i++) begin
           for(int j=0; j<`TE/2/2; j++) begin
-            zeroWriteMtIdx[0][`TE/4*i+j] = {tile[3:2], 2'd0};
-            zeroWriteMtIdx[1][`TE/4*i+j] = {tile[3:2], 2'd1};
-            zeroWriteMtIdx[2][`TE/4*i+j] = {tile[3:2], 2'd2};
-            zeroWriteMtIdx[3][`TE/4*i+j] = {tile[3:2], 2'd3};
+            zeroWriteMtIdx[0][`TE/4*i+j] = {tile[$clog2(`NUM_MT)-1:2], 2'd0};
+            zeroWriteMtIdx[1][`TE/4*i+j] = {tile[$clog2(`NUM_MT)-1:2], 2'd1};
+            zeroWriteMtIdx[2][`TE/4*i+j] = {tile[$clog2(`NUM_MT)-1:2], 2'd2};
+            zeroWriteMtIdx[3][`TE/4*i+j] = {tile[$clog2(`NUM_MT)-1:2], 2'd3};
             
             zeroWriteSubIdx[0][`TE/4*i+j] = (`SUBTILE_SIZE)'((`TE/4)*(`TE/4*`COMPRATIO)*cnt+`TE/4*i+j);
             zeroWriteSubIdx[1][`TE/4*i+j] = (`SUBTILE_SIZE)'((`TE/4)*(`TE/4*`COMPRATIO)*cnt+`TE/4*i+j);

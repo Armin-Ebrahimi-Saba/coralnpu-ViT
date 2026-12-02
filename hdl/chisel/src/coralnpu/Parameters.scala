@@ -74,7 +74,25 @@ class Parameters(var m: Seq[MemoryRegion] = Seq(), val hartId: Int = 0, var xlen
   // Machine.
   def programCounterBits = xlen
   val instructionBits    = 32
-  val instructionLanes   = 4
+  // Scalar issue width: fetch/decode lanes, ALUs and branch units (one per
+  // lane), and the RVV front end's per-cycle command width. Must be a power
+  // of two (CircularBufferMulti).
+  var instructionLanes   = 4
+  // Scalar integer divider (DIV/DIVU/REM/REMU). When false the instructions
+  // trap as illegal; build software with -march=..._zmmul (no M divide).
+  var enableDvu          = true
+  // Load/store unit: LsuV3 (default, upstream) or the older LsuV2. V3's
+  // LsuSuperSlot tracks 8*VLENB byte cells with per-cell addresses and is far
+  // larger. V2 has no VME tile load/store (vtle/vtse): with it they decode as
+  // illegal, and tiles are filled via vector registers (vtmv).
+  var useLsuV2           = false
+  def enableVmeTileLsu: Boolean = enableVme && !useLsuV2
+  // LsuV3 LsuSuperSlot capacity, in vector registers. It holds a whole
+  // load/store at once (one byte cell per byte of the register group), so its
+  // size bounds EMUL*NFIELDS. RVV allows 8; fewer saves a lot of area (the
+  // cell windowing is O(window * cells)). Decode traps vector loads/stores
+  // whose register footprint exceeds it (see Decode.scala, rvvLsuFits).
+  var lsuMaxVregs        = 8
 
   // Enable extra logic for verification purposes.
   var enableVerification = false

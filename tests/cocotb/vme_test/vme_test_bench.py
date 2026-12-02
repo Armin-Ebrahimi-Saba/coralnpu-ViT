@@ -24,9 +24,12 @@ immediates, so it can't be parameterized from memory. The program runs a
 single hard-coded variant and the harness verifies the readback separately.
 """
 
+import os
+
 import cocotb
 import numpy as np
 from coralnpu_test_utils.core_mini_axi_interface import CoreMiniAxiInterface
+from coralnpu_test_utils.rvv_type_util import VLEN, VLENB
 from coralnpu_test_utils.sim_test_fixture import Fixture
 from bazel_tools.tools.python.runfiles import runfiles
 from tqdm import tqdm
@@ -55,26 +58,26 @@ def _build_cases():
     """
     return [
         # Case 0: SEW8/LMUL1, mtype = tm=1 / tk=1 / mtwiden=1.
-        # vlmax = VLENB >> sew = 16, so msettn(16) = 16.
+        # vlmax = VLENB >> sew = VLENB, so msettn(VLENB) = VLENB.
         # msettm and msettk write their fields verbatim.
         dict(
             inputs=(
                 _pack_mtype(tm=1, tk=1, mtwiden=1),  # mtype_value
                 0x00,  # vtype: SEW8/LMUL1/vta=0/vma=0
-                16,  # msettn avl
+                VLENB,  # msettn avl
                 5,  # msettm arg
                 2,  # msettk arg
             ),
             expected=(
                 _pack_mtype(tm=1, tk=1, mtwiden=1),  # mtype_after_msetmtype
-                16,  # rd_after_msettn
+                VLENB,  # rd_after_msettn
                 5,  # rd_after_msettm
                 _pack_mtype(tm=5, tk=1, mtwiden=1),  # mtype_after_msettm
                 2,  # rd_after_msettk
                 _pack_mtype(tm=5, tk=2, mtwiden=1),  # mtype_after_msettk
             ),
         ),
-        # Case 1: SEW16/LMUL1, vlmax = VLENB/2 = 8. msettn(100) clamps to 8.
+        # Case 1: SEW16/LMUL1, vlmax = VLENB/2. msettn(100) clamps to it.
         # msettm gets a near-max 14-bit value; msettk gets >3 and clamps to 3
         # (the 2-bit field, matching the literal spec layout we follow).
         dict(
@@ -87,7 +90,7 @@ def _build_cases():
             ),
             expected=(
                 _pack_mtype(tm=3, tk=2, mtwiden=2),
-                8,
+                VLENB // 2,
                 0x3FFF,
                 _pack_mtype(tm=0x3FFF, tk=2, mtwiden=2),
                 3,
@@ -194,7 +197,7 @@ async def vme_mset_csr_test(dut):
 # `mm_out` via vtmv.v.t + vse32. All tile accesses are register-to-register.
 # -----------------------------------------------------------------------------
 
-MM_DIM = 16  # TE at VLEN=128
+MM_DIM = VLENB  # TE = VLEN/8: 16 at VLEN=128, 8 at VLEN=64
 MM_ROWS = 4  # A/B row slots in the program's operand buffers
 
 _MM_IMPLS = ["vtmmu_mt0", "vtmmu_mt4", "vtmms_mt0", "vtfmm_mt0", "vtfmm_mt8"]
@@ -286,15 +289,15 @@ async def vme_matmul_int8_test(dut):
 
     cases = [
         # vtzero-initialized full-tile multiply, max configurable tk.
-        dict(impl="vtmmu_mt0", signed_a=False, init=0, tm=16, tn=16, tk=3),
+        dict(impl="vtmmu_mt0", signed_a=False, init=0, tm=MM_DIM, tn=MM_DIM, tk=3),
         # Accumulate onto a preloaded tile (exercises vtmv.t.v), tile mt4.
-        dict(impl="vtmmu_mt4", signed_a=False, init=1, tm=16, tn=16, tk=2),
+        dict(impl="vtmmu_mt4", signed_a=False, init=1, tm=MM_DIM, tn=MM_DIM, tk=2),
         # Signed A operand.
-        dict(impl="vtmms_mt0", signed_a=True, init=1, tm=16, tn=16, tk=3),
+        dict(impl="vtmms_mt0", signed_a=True, init=1, tm=MM_DIM, tn=MM_DIM, tk=3),
         # Tail case: elements outside [0,tm)x[0,tn) must keep their preload.
         dict(impl="vtmms_mt0", signed_a=True, init=1, tm=5, tn=7, tk=3),
         # tk=1 single-row dot product.
-        dict(impl="vtmmu_mt0", signed_a=False, init=1, tm=16, tn=16, tk=1),
+        dict(impl="vtmmu_mt0", signed_a=False, init=1, tm=MM_DIM, tn=MM_DIM, tk=1),
     ]
 
     for case in cases:
@@ -316,16 +319,33 @@ async def vme_matmul_int8_test(dut):
         _check_matmul_result("int8", case, actual, expected)
 
 
-@cocotb.test()
+# Integer-only cores (VME_INT_ONLY=1, see :vme_int_test) have no Zvt FP lanes.
+_INT_ONLY = os.environ.get("VME_INT_ONLY") == "1"
+# Cores built with LsuV2 (VME_NO_TILE_LSU=1) have no vtle/vtse: they trap.
+_NO_TILE_LSU = os.environ.get("VME_NO_TILE_LSU") == "1"
+# LSU capacity in vregs (Parameters.lsuMaxVregs). An e32 tile row/col is TE
+# int32 = 4 vregs, so vtle32/vtse32 trap below 4 (and the tests that move e32
+# rows through m4 vector groups with them).
+_LSU_MAX_VREGS = int(os.environ.get("VME_LSU_MAX_VREGS", "8"))
+
+
+def _drop_e32_if_lsu_small(test_cases):
+    if _LSU_MAX_VREGS >= 4:
+        return test_cases
+    return [tc for tc in test_cases if "32" not in tc["name"]]
+
+
+@cocotb.test(skip=_INT_ONLY)
 async def vme_matmul_fp32_test(dut):
     """vtfmm fp32 outer-product accumulate into an fp32 tile."""
     fixture = await _load_matmul_fixture(dut)
     rng = np.random.default_rng(1234)
 
     cases = [
-        dict(impl="vtfmm_mt0", init=0, tm=16, tn=16),
+        dict(impl="vtfmm_mt0", init=0, tm=MM_DIM, tn=MM_DIM),
         # Accumulate + tail on tile mt8.
-        dict(impl="vtfmm_mt8", init=1, tm=9, tn=11),
+        # (9, 11) at TE=16; scaled so it stays a strict tail at any TE.
+        dict(impl="vtfmm_mt8", init=1, tm=MM_DIM * 9 // 16, tn=MM_DIM * 11 // 16),
     ]
 
     for case in cases:
@@ -397,11 +417,10 @@ async def vme_decode_test(dut):
         assert last_mcause_val == 2, f"[{name}] Expected mcause=2 (illegal), got {last_mcause_val}"
 
 
-@cocotb.test()
+@cocotb.test(skip=_NO_TILE_LSU)
 async def vme_load_store_test(dut):
     """Load and run valid vtle and vtse instructions, verifying memory."""
-    vlen = 128
-    vl = vlen // 8  # Assuming TE = VLEN / 8 = 16 elements
+    vl = VLEN // 8  # TE = VLEN / 8 elements per tile slice
 
     test_cases = [
         # EEW8
@@ -482,6 +501,7 @@ async def vme_load_store_test(dut):
         },
     ]
 
+    test_cases = _drop_e32_if_lsu_small(test_cases)
     test_names = [tc["name"] for tc in test_cases]
 
     r = runfiles.Create()
@@ -530,9 +550,9 @@ async def vme_load_store_test(dut):
         )
 
 
-@cocotb.test()
+@cocotb.test(skip=_NO_TILE_LSU)  # vtle/vtse
 async def vme_transpose_test(dut):
-    """Verify 16x16 matrix transposition across EEW8, EEW16, EEW32."""
+    """Verify TExTE matrix transposition across EEW8, EEW16, EEW32."""
     test_cases = [
         # EEW8
         {
@@ -563,6 +583,7 @@ async def vme_transpose_test(dut):
         },
     ]
 
+    test_cases = _drop_e32_if_lsu_small(test_cases)
     test_names = [tc["name"] for tc in test_cases]
 
     r = runfiles.Create()
@@ -603,10 +624,10 @@ async def vme_transpose_test(dut):
 
         out = (await fixture.read("out_buf", 1024)).view(dtype)
 
-        # 16x16 matrix transpose verification
-        in_mat = in_data[:256].reshape((16, 16))
+        # TExTE matrix transpose verification
+        in_mat = in_data[:MM_DIM * MM_DIM].reshape((MM_DIM, MM_DIM))
         expected = in_mat.T.flatten()
-        actual = out[:256]
+        actual = out[:MM_DIM * MM_DIM]
 
         np.testing.assert_array_equal(
             actual, expected, err_msg=f"[{name}] Output mismatch"

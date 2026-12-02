@@ -28,7 +28,8 @@ module Aligner#(type T=logic [7:0], parameter N = 8)
 );
 /* verilator lint_off WIDTHEXPAND */
 /* verilator lint_off WIDTHTRUNC */
-  localparam COUNTBITS = $clog2(N);
+  // At N=1 $clog2 is 0, which would make count_t [-1:0]; keep it 1 bit.
+  localparam COUNTBITS = (N > 1) ? $clog2(N) : 1;
   typedef logic [COUNTBITS-1:0] count_t;
 
   // Build count

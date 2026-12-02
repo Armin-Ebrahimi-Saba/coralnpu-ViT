@@ -73,6 +73,8 @@ VERILATOR_OPTIONS_COMMON = [
     "-DTB_SUPPORT",
     # RVV
     "-DVLEN_64",
+    # Zvt matrix engine; must match enableVme in SoCChiselConfig.scala.
+    "-DZVT_ON",
     "-Wno-BLKANDNBLK",
     "-Wno-CASEX",
     # allows verilator to ignore timing code in rtl

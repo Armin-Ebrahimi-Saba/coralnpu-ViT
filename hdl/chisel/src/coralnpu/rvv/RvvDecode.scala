@@ -104,7 +104,11 @@ class RvvCompressedInstruction(p: Parameters) extends Bundle {
     val isBf16OnlyWiden = (funct6Val === "b111011".U) ||
       (funct6Val === "b010010".U && (vs1Val === "b11101".U || vs1Val === "b01101".U))
 
-    val isVmeMatmulFp = if (p.enableVme) {
+    // The FP matmul is only decoded by the backend under ZVE32F_ON, which
+    // Core.scala defines only with enableFloat. Without it, report the
+    // instruction illegal here so it traps instead of reaching a backend that
+    // has no FP lanes (integer-only Zvt; see Zvt/zvt_pe_mulbulk.sv).
+    val isVmeMatmulFp = if (p.enableVme && p.enableFloat) {
       (funct6Val === "b111100".U) && (funct3() === "b001".U)
     } else {
       false.B
@@ -295,7 +299,7 @@ object RvvCompressedInstruction {
       )
     )
 
-    val isVmeLdSt = if (p.enableVme) {
+    val isVmeLdSt = if (p.enableVmeTileLsu) {
       mew && (width === "b111".U) && (inst(11, 7) === 0.U) && inst(25) && (inst(27, 26) === 0.U) &&
       MuxLookup(inst(31, 29), false.B)(
         Seq(

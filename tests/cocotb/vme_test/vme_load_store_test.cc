@@ -18,6 +18,13 @@
 
 extern "C" {
 
+// Tile edge TE = VLEN/8, the element count of one tile slice. Supplied by
+// the build from RVV_VLEN (tests/cocotb/build_defs.bzl) so these programs
+// follow the configured VLEN instead of assuming 128.
+#ifndef VME_TE
+#error "VME_TE must be defined (VLEN/8); see tests/cocotb/vme_test/BUILD"
+#endif
+
 typedef void (*test_func_t)(void);
 
 alignas(16) int8_t in_buf[1024] __attribute__((section(".data")));
@@ -49,9 +56,9 @@ __attribute__((interrupt)) void isr_handler(void) {
 
 // vtle8 row (load tile from in_buf, move tile row to vector, store vector to out_buf)
 __attribute__((used, retain)) void test_vtle8_row(void) {
-  uint32_t mtype   = (16 << 10) | 3;
+  uint32_t mtype   = (VME_TE << 10) | 3;
   uint32_t vtype   = (0xc0) | (0 << 3) | 0;  // e8, m1, ta, ma
-  uint32_t sixteen = 16;
+  uint32_t sixteen = VME_TE;
   // tss (tile slice selector):
   // Bit 24: pattern (0 = row access, 1 = column access)
   // Bits 30:27: tile index (0 = tile 0)
@@ -73,9 +80,9 @@ __attribute__((used, retain)) void test_vtle8_row(void) {
 
 // vtle8 col (load tile from in_buf, move tile col to vector, store vector to out_buf)
 __attribute__((used, retain)) void test_vtle8_col(void) {
-  uint32_t mtype   = (16 << 10) | 3;
+  uint32_t mtype   = (VME_TE << 10) | 3;
   uint32_t vtype   = (0xc0) | (0 << 3) | 0;  // e8, m1, ta, ma
-  uint32_t sixteen = 16;
+  uint32_t sixteen = VME_TE;
   // tss (tile slice selector): pattern = 1 for column access
   uint32_t tss = (1 << 24);  // Column access
   register vint8m1_t v_out asm("v8");
@@ -94,11 +101,11 @@ __attribute__((used, retain)) void test_vtle8_col(void) {
 
 // vtse8 row (load vector from in_buf, move to tile row, store tile to out_buf)
 __attribute__((used, retain)) void test_vtse8_row(void) {
-  size_t vl                         = __riscv_vsetvl_e8m1(16);
+  size_t vl                         = __riscv_vsetvl_e8m1(VME_TE);
   register vint8m1_t v_in asm("v8") = __riscv_vle8_v_i8m1(in_buf, vl);
-  uint32_t mtype                    = (16 << 10) | 3;
+  uint32_t mtype                    = (VME_TE << 10) | 3;
   uint32_t vtype                    = (0xc0) | (0 << 3) | 0;  // e8, m1, ta, ma
-  uint32_t sixteen                  = 16;
+  uint32_t sixteen                  = VME_TE;
   // tss (tile slice selector): pattern = 0 for row access
   uint32_t tss = 0;  // Row access
   asm volatile(
@@ -114,11 +121,11 @@ __attribute__((used, retain)) void test_vtse8_row(void) {
 
 // vtse8 col (load vector from in_buf, move to tile col, store tile to out_buf)
 __attribute__((used, retain)) void test_vtse8_col(void) {
-  size_t vl                         = __riscv_vsetvl_e8m1(16);
+  size_t vl                         = __riscv_vsetvl_e8m1(VME_TE);
   register vint8m1_t v_in asm("v8") = __riscv_vle8_v_i8m1(in_buf, vl);
-  uint32_t mtype                    = (16 << 10) | 3;
+  uint32_t mtype                    = (VME_TE << 10) | 3;
   uint32_t vtype                    = (0xc0) | (0 << 3) | 0;  // e8, m1, ta, ma
-  uint32_t sixteen                  = 16;
+  uint32_t sixteen                  = VME_TE;
   // tss (tile slice selector): pattern = 1 for column access
   uint32_t tss = (1 << 24);  // Column access
   asm volatile(
@@ -138,9 +145,9 @@ __attribute__((used, retain)) void test_vtse8_col(void) {
 
 // vtle16 row (load tile from in_buf, move tile row to vector, store vector to out_buf)
 __attribute__((used, retain)) void test_vtle16_row(void) {
-  uint32_t mtype   = (16 << 10) | 2;
+  uint32_t mtype   = (VME_TE << 10) | 2;
   uint32_t vtype   = (0xc0) | (1 << 3) | 1;  // e16, m2, ta, ma
-  uint32_t sixteen = 16;
+  uint32_t sixteen = VME_TE;
   // tss (tile slice selector): pattern = 0 for row access
   uint32_t tss = 0;  // Row access
   register vint16m2_t v_out asm("v8");
@@ -159,9 +166,9 @@ __attribute__((used, retain)) void test_vtle16_row(void) {
 
 // vtle16 col (load tile from in_buf, move tile col to vector, store vector to out_buf)
 __attribute__((used, retain)) void test_vtle16_col(void) {
-  uint32_t mtype   = (16 << 10) | 2;
+  uint32_t mtype   = (VME_TE << 10) | 2;
   uint32_t vtype   = (0xc0) | (1 << 3) | 1;  // e16, m2, ta, ma
-  uint32_t sixteen = 16;
+  uint32_t sixteen = VME_TE;
   // tss (tile slice selector): pattern = 1 for column access
   uint32_t tss = (1 << 24);  // Column access
   register vint16m2_t v_out asm("v8");
@@ -180,12 +187,12 @@ __attribute__((used, retain)) void test_vtle16_col(void) {
 
 // vtse16 row (load vector from in_buf, move to tile row, store tile to out_buf)
 __attribute__((used, retain)) void test_vtse16_row(void) {
-  size_t vl = __riscv_vsetvl_e16m2(16);
+  size_t vl = __riscv_vsetvl_e16m2(VME_TE);
   register vint16m2_t v_in asm("v8") =
       __riscv_vle16_v_i16m2(reinterpret_cast<const int16_t *>(in_buf), vl);
-  uint32_t mtype   = (16 << 10) | 2;
+  uint32_t mtype   = (VME_TE << 10) | 2;
   uint32_t vtype   = (0xc0) | (1 << 3) | 1;  // e16, m2, ta, ma
-  uint32_t sixteen = 16;
+  uint32_t sixteen = VME_TE;
   // tss (tile slice selector): pattern = 0 for row access
   uint32_t tss = 0;  // Row access
   asm volatile(
@@ -201,12 +208,12 @@ __attribute__((used, retain)) void test_vtse16_row(void) {
 
 // vtse16 col (load vector from in_buf, move to tile col, store tile to out_buf)
 __attribute__((used, retain)) void test_vtse16_col(void) {
-  size_t vl = __riscv_vsetvl_e16m2(16);
+  size_t vl = __riscv_vsetvl_e16m2(VME_TE);
   register vint16m2_t v_in asm("v8") =
       __riscv_vle16_v_i16m2(reinterpret_cast<const int16_t *>(in_buf), vl);
-  uint32_t mtype   = (16 << 10) | 2;
+  uint32_t mtype   = (VME_TE << 10) | 2;
   uint32_t vtype   = (0xc0) | (1 << 3) | 1;  // e16, m2, ta, ma
-  uint32_t sixteen = 16;
+  uint32_t sixteen = VME_TE;
   // tss (tile slice selector): pattern = 1 for column access
   uint32_t tss = (1 << 24);  // Column access
   asm volatile(
@@ -226,9 +233,9 @@ __attribute__((used, retain)) void test_vtse16_col(void) {
 
 // vtle32 row (load tile from in_buf, move tile row to vector, store vector to out_buf)
 __attribute__((used, retain)) void test_vtle32_row(void) {
-  uint32_t mtype   = (16 << 10) | 1;
+  uint32_t mtype   = (VME_TE << 10) | 1;
   uint32_t vtype   = (0xc0) | (2 << 3) | 2;  // e32, m4, ta, ma
-  uint32_t sixteen = 16;
+  uint32_t sixteen = VME_TE;
   // tss (tile slice selector): pattern = 0 for row access
   uint32_t tss = 0;  // Row access
   register vint32m4_t v_out asm("v8");
@@ -247,9 +254,9 @@ __attribute__((used, retain)) void test_vtle32_row(void) {
 
 // vtle32 col (load tile from in_buf, move tile col to vector, store vector to out_buf)
 __attribute__((used, retain)) void test_vtle32_col(void) {
-  uint32_t mtype   = (16 << 10) | 1;
+  uint32_t mtype   = (VME_TE << 10) | 1;
   uint32_t vtype   = (0xc0) | (2 << 3) | 2;  // e32, m4, ta, ma
-  uint32_t sixteen = 16;
+  uint32_t sixteen = VME_TE;
   // tss (tile slice selector): pattern = 1 for column access
   uint32_t tss = (1 << 24);  // Column access
   register vint32m4_t v_out asm("v8");
@@ -268,12 +275,12 @@ __attribute__((used, retain)) void test_vtle32_col(void) {
 
 // vtse32 row (load vector from in_buf, move to tile row, store tile to out_buf)
 __attribute__((used, retain)) void test_vtse32_row(void) {
-  size_t vl = __riscv_vsetvl_e32m4(16);
+  size_t vl = __riscv_vsetvl_e32m4(VME_TE);
   register vint32m4_t v_in asm("v8") =
       __riscv_vle32_v_i32m4(reinterpret_cast<const int32_t *>(in_buf), vl);
-  uint32_t mtype   = (16 << 10) | 1;
+  uint32_t mtype   = (VME_TE << 10) | 1;
   uint32_t vtype   = (0xc0) | (2 << 3) | 2;  // e32, m4, ta, ma
-  uint32_t sixteen = 16;
+  uint32_t sixteen = VME_TE;
   // tss (tile slice selector): pattern = 0 for row access
   uint32_t tss = 0;  // Row access
   asm volatile(
@@ -289,12 +296,12 @@ __attribute__((used, retain)) void test_vtse32_row(void) {
 
 // vtse32 col (load vector from in_buf, move to tile col, store tile to out_buf)
 __attribute__((used, retain)) void test_vtse32_col(void) {
-  size_t vl = __riscv_vsetvl_e32m4(16);
+  size_t vl = __riscv_vsetvl_e32m4(VME_TE);
   register vint32m4_t v_in asm("v8") =
       __riscv_vle32_v_i32m4(reinterpret_cast<const int32_t *>(in_buf), vl);
-  uint32_t mtype   = (16 << 10) | 1;
+  uint32_t mtype   = (VME_TE << 10) | 1;
   uint32_t vtype   = (0xc0) | (2 << 3) | 2;  // e32, m4, ta, ma
-  uint32_t sixteen = 16;
+  uint32_t sixteen = VME_TE;
   // tss (tile slice selector): pattern = 1 for column access
   uint32_t tss = (1 << 24);  // Column access
   asm volatile(
@@ -313,9 +320,9 @@ __attribute__((used, retain)) void test_vtse32_col(void) {
 // -----------------------------------------------------------------------------
 
 __attribute__((used, retain)) void test_roundtrip_e8_row(void) {
-  uint32_t mtype   = (16 << 10) | 3;
+  uint32_t mtype   = (VME_TE << 10) | 3;
   uint32_t vtype   = (0xc0) | (0 << 3) | 0;  // e8, m1, ta, ma
-  uint32_t sixteen = 16;
+  uint32_t sixteen = VME_TE;
   uint32_t tss     = 0;  // Row access, tile 0, row 0
   asm volatile(
       ".insn r 0b1010111, 0b111, 0b1000001, x0, %[mtype], %[vtype] \n"    // msetmtype
@@ -329,9 +336,9 @@ __attribute__((used, retain)) void test_roundtrip_e8_row(void) {
 }
 
 __attribute__((used, retain)) void test_roundtrip_e8_col(void) {
-  uint32_t mtype   = (16 << 10) | 3;
+  uint32_t mtype   = (VME_TE << 10) | 3;
   uint32_t vtype   = (0xc0) | (0 << 3) | 0;  // e8, m1, ta, ma
-  uint32_t sixteen = 16;
+  uint32_t sixteen = VME_TE;
   uint32_t tss     = (1 << 24);  // Column access, tile 0, col 0
   asm volatile(
       ".insn r 0b1010111, 0b111, 0b1000001, x0, %[mtype], %[vtype] \n"    // msetmtype
@@ -345,9 +352,9 @@ __attribute__((used, retain)) void test_roundtrip_e8_col(void) {
 }
 
 __attribute__((used, retain)) void test_roundtrip_e16_row(void) {
-  uint32_t mtype   = (16 << 10) | 2;
+  uint32_t mtype   = (VME_TE << 10) | 2;
   uint32_t vtype   = (0xc0) | (1 << 3) | 1;  // e16, m2, ta, ma
-  uint32_t sixteen = 16;
+  uint32_t sixteen = VME_TE;
   uint32_t tss     = 0;  // Row access, tile 0, row 0
   asm volatile(
       ".insn r 0b1010111, 0b111, 0b1000001, x0, %[mtype], %[vtype] \n"    // msetmtype
@@ -361,9 +368,9 @@ __attribute__((used, retain)) void test_roundtrip_e16_row(void) {
 }
 
 __attribute__((used, retain)) void test_roundtrip_e16_col(void) {
-  uint32_t mtype   = (16 << 10) | 2;
+  uint32_t mtype   = (VME_TE << 10) | 2;
   uint32_t vtype   = (0xc0) | (1 << 3) | 1;  // e16, m2, ta, ma
-  uint32_t sixteen = 16;
+  uint32_t sixteen = VME_TE;
   uint32_t tss     = (1 << 24);  // Column access, tile 0, col 0
   asm volatile(
       ".insn r 0b1010111, 0b111, 0b1000001, x0, %[mtype], %[vtype] \n"    // msetmtype
@@ -377,9 +384,9 @@ __attribute__((used, retain)) void test_roundtrip_e16_col(void) {
 }
 
 __attribute__((used, retain)) void test_roundtrip_e32_row(void) {
-  uint32_t mtype   = (16 << 10) | 1;
+  uint32_t mtype   = (VME_TE << 10) | 1;
   uint32_t vtype   = (0xc0) | (2 << 3) | 2;  // e32, m4, ta, ma
-  uint32_t sixteen = 16;
+  uint32_t sixteen = VME_TE;
   uint32_t tss     = 0;  // Row access, tile 0, row 0
   asm volatile(
       ".insn r 0b1010111, 0b111, 0b1000001, x0, %[mtype], %[vtype] \n"    // msetmtype
@@ -393,9 +400,9 @@ __attribute__((used, retain)) void test_roundtrip_e32_row(void) {
 }
 
 __attribute__((used, retain)) void test_roundtrip_e32_col(void) {
-  uint32_t mtype   = (16 << 10) | 1;
+  uint32_t mtype   = (VME_TE << 10) | 1;
   uint32_t vtype   = (0xc0) | (2 << 3) | 2;  // e32, m4, ta, ma
-  uint32_t sixteen = 16;
+  uint32_t sixteen = VME_TE;
   uint32_t tss     = (1 << 24);  // Column access, tile 0, col 0
   asm volatile(
       ".insn r 0b1010111, 0b111, 0b1000001, x0, %[mtype], %[vtype] \n"    // msetmtype

@@ -83,6 +83,12 @@ parameters:
     description: "Enable ZVE32F RVV profile"
     default: true
     paramtype: vlogdefine
+  # Zvt matrix engine; must match enableVme in SoCChiselConfig.scala.
+  ZVT_ON:
+    datatype: bool
+    description: "Enable the Zvt matrix engine"
+    default: true
+    paramtype: vlogdefine
 
 targets:
   default: &default
@@ -127,6 +133,7 @@ targets:
       - TB_SUPPORT=true
       - VLEN_64=true
       - ZVE32F_ON=true
+      - ZVT_ON=true
     tools:
       vivado:
         part: "xcvu13p-fhga2104-2-e"

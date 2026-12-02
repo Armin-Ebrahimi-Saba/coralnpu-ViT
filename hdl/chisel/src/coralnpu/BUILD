@@ -27,6 +27,7 @@ load(
     "//hdl/chisel/src/coralnpu:flags.bzl",
     "RVV_CORE_MINI_AXI_COMMON_GEN_FLAGS",
     "VME_CORE_MINI_AXI_COMMON_GEN_FLAGS",
+    "VME_INT_CORE_MINI_AXI_COMMON_GEN_FLAGS",
 )
 
 package(default_visibility = ["//visibility:public"])
@@ -852,7 +853,7 @@ template_rule(
         "-DUSE_GENERIC",
         # RVV
         "-DTB_SUPPORT",
-        "-DVLEN_128",
+        "-DVLEN_64",  # Parameters.scala rvvVlen
         "-DZVE32F_ON",
         # VME (Zvt) non-tile state and mset* instructions.
         "-DZVT_ON",
@@ -864,6 +865,48 @@ template_rule(
         "-Wno-BLKANDNBLK",
         "-Wno-CASEX",
         # FPNEW
+        "-Wno-ASCRANGE",
+        "-Wno-WIDTHEXPAND",
+        "-Wno-WIDTHTRUNC",
+        "-Wno-UNSIGNED",
+        "-Wno-WIDTHCONCAT",
+        "-Ihdl/verilog/rvv/design/FPnew/common_cells/inc",
+    ],
+)
+
+# Integer-only VME (Zvt) core: the FPGA SoC's configuration. No ZVE32F_ON, so
+# this is what proves the Zvt integer path works with the FP lanes compiled out.
+template_rule(
+    chisel_cc_library,
+    {
+        "vme_int_core_mini_axi_cc_library": {
+            "verilog_file_path": "VmeIntCoreMiniAxi.sv",
+            "extra_outs": [
+                "VVmeIntCoreMiniAxi_parameters.h",
+                "VmeIntCoreMiniAxi.zip",
+            ],
+            "gen_flags": [
+                "--moduleName=VmeIntCoreMini",
+                "--itcmSizeKBytes=8",
+                "--dtcmSizeKBytes=32",
+            ] + VME_INT_CORE_MINI_AXI_COMMON_GEN_FLAGS,
+            "module_name": "VmeIntCoreMiniAxi",
+        },
+    },
+    chisel_lib = ":coralnpu",
+    emit_class = "coralnpu.EmitCore",
+    vopts = [
+        "-DUSE_GENERIC",
+        "-DTB_SUPPORT",
+        "-DVLEN_64",  # Parameters.scala rvvVlen
+        "-DZVT_ON",
+        "-Wno-WIDTH",
+        "-Wno-CASEINCOMPLETE",
+        "-Wno-LATCH",
+        "-Wno-SIDEEFFECT",
+        "-Wno-MULTIDRIVEN",
+        "-Wno-BLKANDNBLK",
+        "-Wno-CASEX",
         "-Wno-ASCRANGE",
         "-Wno-WIDTHEXPAND",
         "-Wno-WIDTHTRUNC",

@@ -100,7 +100,7 @@ class SCore(p: Parameters) extends Module {
   val alu = Seq.fill(p.instructionLanes)(Alu(p))
   val bru = (0 until p.instructionLanes).map(x => Seq(Bru(p, x == 0))).reduce(_ ++ _)
   val mlu = Mlu(p)
-  val dvu = Dvu(p)
+  val dvu = Option.when(p.enableDvu)(Dvu(p))
 
   // Wire up the core.
   val branchTaken = bru.map(x => x.io.taken.valid).reduce(_ || _)
@@ -267,13 +267,17 @@ class SCore(p: Parameters) extends Module {
 
   // ---------------------------------------------------------------------------
   // Divide Unit
-  dvu.io.req <> dispatch.io.dvu(0)
-  dvu.io.rs1      := regfile.io.readData(0)
-  dvu.io.rs2      := regfile.io.readData(1)
-  dvu.io.rd.ready := !mlu.io.rd.valid
+  // Without the divider, Decode never raises a dvu request (DIV/REM decode
+  // as undefined and trap), so the port is simply never ready.
+  dvu.foreach { d =>
+    d.io.req <> dispatch.io.dvu(0)
+    d.io.rs1      := regfile.io.readData(0)
+    d.io.rs2      := regfile.io.readData(1)
+    d.io.rd.ready := !mlu.io.rd.valid
+  }
 
   // TODO: make port conditional on pipeline index.
-  for (i <- 1 until p.instructionLanes) {
+  for (i <- (if (p.enableDvu) 1 else 0) until p.instructionLanes) {
     dispatch.io.dvu(i).ready := false.B
   }
 
@@ -440,7 +444,7 @@ class SCore(p: Parameters) extends Module {
   }
 
   val mluDvuOffset = p.instructionLanes
-  val mluDvuInputs = Seq(mlu.io.rd, dvu.io.rd) ++
+  val mluDvuInputs = Seq(mlu.io.rd) ++ dvu.map(_.io.rd).toSeq ++
     io.rvvcore.map(x => Seq(x.async_rd)).getOrElse(Seq()) ++
     floatCore.map(x => Seq(x.io.scalar_rd)).getOrElse(Seq()) ++
     Seq(io.dm.scalar_rd)

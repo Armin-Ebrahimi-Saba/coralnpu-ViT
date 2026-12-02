@@ -337,9 +337,12 @@ class Csr(p: Parameters) extends Module {
   val minstret_val              = minstret + minstretThisCycle_delayed
 
   // MXLEN, I,M,X extensions
-  val misaValue = (if (p.xlen == 32) BigInt(0x40801100L) else BigInt("8000000000801100", 16)) |
+  val misaValue = ((if (p.xlen == 32) BigInt(0x40801100L) else BigInt("8000000000801100", 16)) |
     (if (p.enableFloat) { BigInt(1) << 5 }
-     else { BigInt(0) })
+     else { BigInt(0) })) &~
+    // Without the divider only Zmmul is implemented, which misa cannot
+    // express, so M is not advertised.
+    (if (p.enableDvu) BigInt(0) else BigInt(1) << 12)
   val misa = RegInit(misaValue.U(p.xlen.W))
   // CoralNPU-specific ISA register.
   val kisa = RegInit(0.U(p.xlen.W))

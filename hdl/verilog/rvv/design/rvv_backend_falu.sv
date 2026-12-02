@@ -6,6 +6,12 @@
 // this module decode floating point instruction to sub uop unit
 // and pass results from these submodules to ROB
 
+// Compiled only when the Zve32f vector-float profile is enabled. FP-only:
+// its types (VEU_FMA, FDIV_RES_t, VFDIV, ...) are declared inside
+// `ifdef ZVE32F_ON in rvv_backend.svh, so without this guard the file fails
+// to elaborate when ZVE32F_ON is undefined, although every instantiation of
+// it is already guarded.
+`ifdef ZVE32F_ON
 module rvv_backend_falu( 
   clk, 
   rst_n,          
@@ -153,3 +159,4 @@ module rvv_backend_falu(
   endgenerate
 
 endmodule
+`endif // ZVE32F_ON

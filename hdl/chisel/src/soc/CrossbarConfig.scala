@@ -110,20 +110,18 @@ class CrossbarConfig(itcmSize: MemorySize, dtcmSize: MemorySize) {
   }
 
   // List of all device (slave) interfaces with their address maps.
+  // Nexys Video build: uart1, spi_master, spi_master_flash and i2c_master
+  // removed (unused on the board; each cost ~2k LUTs of bus bridge).
   val devices = Seq(
     DeviceConfig("coralnpu_device", coralnpu_ranges, width = 128),
     DeviceConfig("rom",  Seq(AddressRange(0x10000000, 0x8000))),      // 32kB
     DeviceConfig("sram", Seq(AddressRange(0x20000000, 0x40000)), width = 128),    // 256kB
     DeviceConfig("uart0", Seq(AddressRange(0x40000000, 0x1000))),
     DeviceConfig("clk_table", Seq(AddressRange(0x40001000, 0x1000))),
-    DeviceConfig("uart1", Seq(AddressRange(0x40010000, 0x1000))),
-    DeviceConfig("spi_master", Seq(AddressRange(0x40020000, 0x1000))),
     DeviceConfig("gpio", Seq(AddressRange(0x40030000, 0x1000))),
     DeviceConfig("clint", Seq(AddressRange(0x02000000, 0x10000))),
     DeviceConfig("plic", Seq(AddressRange(0x0c000000, 0x4000000))),
-    DeviceConfig("i2c_master", Seq(AddressRange(0x40040000, 0x1000))),
     DeviceConfig("dma", Seq(AddressRange(0x40050000, 0x1000))),
-    DeviceConfig("spi_master_flash", Seq(AddressRange(0x40070000, 0x1000))),
     DeviceConfig("ddr_ctrl", Seq(AddressRange(0x70000000, 0x1000)), clockDomain = "ddr", width = 32), // 4kB for DDR Control
     DeviceConfig("ddr_mem",  Seq(AddressRange(BigInt("80000000", 16), BigInt("80000000", 16))), clockDomain = "ddr", width = 128)     // 2GB for DDR Memory
   )
@@ -131,13 +129,13 @@ class CrossbarConfig(itcmSize: MemorySize, dtcmSize: MemorySize) {
   // A map defining which hosts are allowed to connect to which devices.
   def connections(enableTestHarness: Boolean): Map[String, Seq[String]] = {
     val baseConnections = Map(
-      "coralnpu_core" -> Seq("sram", "uart1", "coralnpu_device", "rom", "uart0", "ddr_ctrl", "ddr_mem", "spi_master", "gpio", "i2c_master", "dma", "spi_master_flash", "clint", "plic", "clk_table"),
+      "coralnpu_core" -> Seq("sram", "coralnpu_device", "rom", "uart0", "ddr_ctrl", "ddr_mem", "gpio", "dma", "clint", "plic", "clk_table"),
       "spi2tlul" -> Seq("coralnpu_device", "sram", "ddr_ctrl", "ddr_mem"),
-      "dma" -> Seq("sram", "coralnpu_device", "rom", "ddr_ctrl", "ddr_mem", "spi_master", "gpio", "i2c_master", "uart0", "uart1", "spi_master_flash", "clint", "plic", "clk_table"),
+      "dma" -> Seq("sram", "coralnpu_device", "rom", "ddr_ctrl", "ddr_mem", "gpio", "uart0", "clint", "plic", "clk_table"),
       "autoboot" -> Seq("coralnpu_device")
     )
     if (enableTestHarness) {
-      baseConnections + ("test_host_32" -> Seq("rom", "sram", "uart0", "coralnpu_device", "ddr_ctrl", "ddr_mem", "spi_master", "gpio", "i2c_master", "dma", "spi_master_flash", "clint", "plic", "clk_table"))
+      baseConnections + ("test_host_32" -> Seq("rom", "sram", "uart0", "coralnpu_device", "ddr_ctrl", "ddr_mem", "gpio", "dma", "clint", "plic", "clk_table"))
     } else {
       baseConnections
     }

@@ -502,7 +502,13 @@ module rvv_backend_dispatch
             // mis-tags the move (e.g. SEW8 -> EEW_NONE), causing zvt_ctrl to
             // fall through to its EEW32 default path for vtmv.v.t / vtmv.t.v.
             assign rs_dp2zvt[i].eew_mt          = uop_uop2dp[i].mt_eew;
+          `ifdef ZVE32F_ON
             assign rs_dp2zvt[i].rndMode         = fpnew_pkg::roundmode_e'(uop_uop2dp[i].vector_csr.frm);
+          `else
+            // No frm without Zve32f; the rounding mode only feeds Zvt's FP
+            // lanes, which are compiled out in that case (zvt_pe_mulbulk.sv).
+            assign rs_dp2zvt[i].rndMode         = fpnew_pkg::RNE;
+          `endif
             assign rs_dp2zvt[i].tss             = {uop_uop2dp[i].rs1_data[30:27],
                                                    uop_uop2dp[i].rs1_data[24],
                                                    uop_uop2dp[i].rs1_data[$clog2(`TE)-1:0]};

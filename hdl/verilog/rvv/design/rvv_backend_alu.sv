@@ -55,6 +55,12 @@ module rvv_backend_alu
 //
 // Instantiate 2 rvv_backend_alu_unit
 //
+  if (`NUM_ALU == 1) begin : g_one_alu
+    // Single ALU (board build): no steering, the one unit supports compares.
+    assign alu_valid[0] = uop_valid[0];
+    assign alu_uop[0]   = uop[0];
+    assign pop[0]       = alu_pop[0];
+  end else begin : g_two_alu
   always_comb begin
     case(result_ready)
       2'b01: begin
@@ -90,6 +96,7 @@ module rvv_backend_alu
         pop[1]        = 'b0; 
       end
     endcase
+  end
   end
   
   rvv_backend_alu_unit #(

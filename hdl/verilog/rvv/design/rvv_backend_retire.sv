@@ -248,6 +248,11 @@ generate
                                   ;
   assign rt2fcsr_write_data.uf  = |(fpexp_uf & rob2rt_write_valid & rt2rob_write_ready);
   assign rt2fcsr_write_data.nx  = |(fpexp_nx & rob2rt_write_valid & rt2rob_write_ready);
+`elsif ZVT_ON
+  // No FCSR without Zve32f, so nothing to deliver Zvt's FP exception flags to.
+  // Its FP lanes are compiled out in that case and never raise them; accept
+  // rather than leave the handshake undriven.
+  assign zvtFpexpRdy            = 1'b1;
 `endif
   
   always_comb begin

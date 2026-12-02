@@ -175,6 +175,10 @@ module zvt_pe_mulbulk #(
     end
   end
 
+  // FP lane only with ZVE32F_ON. The backend decoder only accepts the FP
+  // matmul (OPFVV VTXMMXTVV) under ZVE32F_ON, so without it op is never FPMUL
+  // and this lane can never be selected. Tied off so synthesis drops it.
+`ifdef ZVE32F_ON
   zvt_pe_mulbulk_fp_lane#(
     .FP_FMT_CONFIG(FP_FMT_CONFIG),
     .NUM_MID_REGS(NUM_MID_REGS)
@@ -194,6 +198,11 @@ module zvt_pe_mulbulk #(
     .status(fp_status),
     .down_valid(fp_valid)
   );
+`else
+  assign fp_result = '0;
+  assign fp_status = '0;
+  assign fp_valid  = 1'b0;
+`endif
 
   zvt_pe_mulbulk_int_lane#(
     .WIDTH(WIDTH),

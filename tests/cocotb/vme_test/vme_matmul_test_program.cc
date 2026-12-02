@@ -34,9 +34,13 @@
 #include "vme_test_utils.h"
 
 // -----------------------------------------------------------------------------
-// Geometry (VLEN=128): TE=16, 16x16 tiles, TEW=32.
+// Geometry: TE = VLEN/8 (16 at VLEN=128, 8 at VLEN=64), TExTE tiles, TEW=32.
+// VME_TE is supplied by the build from RVV_VLEN (tests/cocotb/build_defs.bzl).
 // -----------------------------------------------------------------------------
-#define TE 16
+#ifndef VME_TE
+#error "VME_TE must be defined (VLEN/8); see tests/cocotb/vme_test/BUILD"
+#endif
+#define TE VME_TE
 
 // vtype values (vma[7] | vta[6] | vsew[5:3] | vlmul[2:0]).
 static constexpr uint32_t kVtypeSew8Lmul1  = 0xC0;  // ta/ma, SEW8,  LMUL1
@@ -84,7 +88,7 @@ static inline __attribute__((always_inline)) void Vtzero() {
   asm volatile(".word %0" : : "i"(VtzeroWord(TILE)) : "memory");
 }
 
-// Move v4..v7 (16 x fp32/int32 elements) into tile row `tss`.
+// Move v4..v7 (TE x fp32/int32 elements) into tile row `tss`.
 static inline __attribute__((always_inline)) void VtmvTV(uint32_t tss) {
   register uint32_t a0_arg asm("a0") = tss;
   asm volatile(".word %0" : : "i"(kVtmvTVWord), "r"(a0_arg) : "memory");
@@ -100,11 +104,11 @@ static inline __attribute__((always_inline)) void VtmvVT(uint32_t tss) {
 // Harness-visible state (all in .data so the bench can write it over AXI).
 // -----------------------------------------------------------------------------
 
-// A and B operands: 4 rows x 16 bytes for int8; the same 64 bytes reinterpreted
-// as 16 fp32 values (single row) for the fp case.
+// A and B operands: 4 rows x TE bytes for int8; the same 4*TE bytes reinterpreted
+// as TE fp32 values (single row) for the fp case.
 uint8_t mm_a[4 * TE] __attribute__((section(".data"), aligned(16)));
 uint8_t mm_b[4 * TE] __attribute__((section(".data"), aligned(16)));
-// Accumulator preload and result readback, row-major 16x16 x 32-bit.
+// Accumulator preload and result readback, row-major TExTE x 32-bit.
 uint32_t mm_c_init[TE * TE] __attribute__((section(".data"), aligned(16)));
 uint32_t mm_out[TE * TE] __attribute__((section(".data"), aligned(16)));
 // Matmul dimensions and accumulator init mode (0 = vtzero, 1 = preload
@@ -118,7 +122,7 @@ volatile uint32_t mm_init_mode __attribute__((section(".data"))) = 0;
 // Case runners.
 // -----------------------------------------------------------------------------
 
-// Configure SEW32/LMUL4 (the tile-move shape: one 16x32b row per vtmv) with
+// Configure SEW32/LMUL4 (the tile-move shape: one TEx32b row per vtmv) with
 // full-tile tm/tn so moves and vtzero cover the whole accumulator.
 static inline __attribute__((always_inline)) void ConfigureTileMoves() {
   vme_msetmtype(MtypeValue(/*tm=*/TE, /*tk=*/1, /*mtwiden=*/1), kVtypeSew32Lmul4);
@@ -134,7 +138,14 @@ static void InitAccumulator() {
   } else {
     for (uint32_t i = 0; i < TE; i++) {
       const uint32_t *row = &mm_c_init[i * TE];
-      asm volatile("vle32.v v4, (%0)" : : "r"(row) : "v4", "v5", "v6", "v7", "memory");
+      // A TE x int32 row is 4 vregs (v4..v7) at VLEN=64. Loaded as two
+      // whole-register pairs: the board's LSU takes at most 2 vregs per access
+      // (lsuMaxVregs), and whole-register loads ignore the LMUL4 tile vtype.
+      asm volatile("vl2re32.v v4, (%0)\n"
+                   "vl2re32.v v6, (%1)"
+                   :
+                   : "r"(row), "r"(row + (TE / 2))
+                   : "v4", "v5", "v6", "v7", "memory");
       VtmvTV(Tss(TILE, i));
     }
   }
@@ -147,7 +158,12 @@ static void ReadbackTile() {
   for (uint32_t i = 0; i < TE; i++) {
     uint32_t *row = &mm_out[i * TE];
     VtmvVT(Tss(TILE, i));
-    asm volatile("vse32.v v4, (%0)" : : "r"(row) : "memory");
+    // Two 2-vreg whole-register stores (see InitAccumulator).
+    asm volatile("vs2r.v v4, (%0)\n"
+                 "vs2r.v v6, (%1)"
+                 :
+                 : "r"(row), "r"(row + (TE / 2))
+                 : "memory");
   }
 }
 
@@ -156,7 +172,7 @@ static void RunIntCase() {
   InitAccumulator<TILE>();
 
   // int8 matmul shape: SEW8/LMUL1, mtwiden=3 (TWIDEN=4). Load all four
-  // A/B row slots with vl=16; rows >= tk are masked off by the hardware.
+  // A/B row slots with vl=TE; rows >= tk are masked off by the hardware.
   vme_msetmtype(MtypeValue(mm_tm, mm_tk, /*mtwiden=*/3), kVtypeSew8Lmul1);
   (void)vme_msettn(TE);
   asm volatile(
@@ -187,7 +203,7 @@ static void RunFpCase() {
   InitAccumulator<TILE>();
 
   // fp32 matmul shape: SEW32/LMUL4, mtwiden=1, tk=1. A and B are each one
-  // 16-element row spanning a 4-register group.
+  // TE-element row spanning a 4-register group.
   vme_msetmtype(MtypeValue(mm_tm, /*tk=*/1, /*mtwiden=*/1), kVtypeSew32Lmul4);
   (void)vme_msettn(TE);
   asm volatile(

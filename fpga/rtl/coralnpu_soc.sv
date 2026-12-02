@@ -163,6 +163,14 @@ module coralnpu_soc #(
 );
 
   assign spim_flash_rst_no = gpio_o[4];
+  // Nexys Video build: both SPI masters removed (generic and boot flash; the
+  // default flow loads ELFs over the SPI slave). Outputs held idle: CS high.
+  assign spim_sclk_o       = 1'b0;
+  assign spim_csb_o        = 1'b1;
+  assign spim_mosi_o       = 1'b0;
+  assign spim_flash_sclk_o = 1'b0;
+  assign spim_flash_csb_o  = 1'b1;
+  assign spim_flash_mosi_o = 1'b0;
   // Camera trigger tie off. Use as alternative to I2C trigger.
   assign CAM_TRIG = 1'b0;
 
@@ -182,12 +190,6 @@ module coralnpu_soc #(
 
   tl_h2d_t tl_uart0_o;
   tl_d2h_t tl_uart0_i;
-
-  tl_h2d_t tl_uart1_o;
-  tl_d2h_t tl_uart1_i;
-
-  coralnpu_tlul_pkg_32::tl_h2d_t tl_i2c_h2d;
-  coralnpu_tlul_pkg_32::tl_d2h_t tl_i2c_d2h;
 
   coralnpu_tlul_pkg_32::tl_h2d_t tl_clk_table_h2d;
   coralnpu_tlul_pkg_32::tl_d2h_t tl_clk_table_d2h;
@@ -222,18 +224,12 @@ module coralnpu_soc #(
       .intg_error_o()
   );
 
-  i2c_master_top i_i2c_master (
-      .clk_i(clk_i),
-      .rst_ni(rst_ni),
-      .tl_i(tl_i2c_h2d),
-      .tl_o(tl_i2c_d2h),
-      .scl_i(scl_i),
-      .scl_o(scl_o),
-      .scl_en_o(scl_en_o),
-      .sda_i(sda_i),
-      .sda_o(sda_o),
-      .sda_en_o(sda_en_o)
-  );
+  // Nexys Video build: I2C master removed (unused, ~2k LUTs of bus bridge).
+  // Pins released: the open-drain pads float to their pull-ups.
+  assign scl_o    = 1'b0;
+  assign scl_en_o = 1'b0;
+  assign sda_o    = 1'b0;
+  assign sda_en_o = 1'b0;
 
   uart i_uart0 (
       .clk_i(clk_i),
@@ -259,29 +255,11 @@ module coralnpu_soc #(
       .lsio_trigger_o(uart_sideband_o[0].lsio_trigger)
   );
 
-  uart i_uart1 (
-      .clk_i(clk_i),
-      .rst_ni(rst_ni),
-      .tl_i(tl_uart1_o),
-      .tl_o(tl_uart1_i),
-      .alert_rx_i(1'b0),
-      .alert_tx_o(),
-      .racl_policies_i(1'b0),
-      .racl_error_o(),
-      .cio_rx_i(uart_sideband_i[1].cio_rx),
-      .cio_tx_o(uart_sideband_o[1].cio_tx),
-      .cio_tx_en_o(uart_sideband_o[1].cio_tx_en),
-      .intr_tx_watermark_o(uart_sideband_o[1].intr_tx_watermark),
-      .intr_tx_empty_o(uart_sideband_o[1].intr_tx_empty),
-      .intr_rx_watermark_o(uart_sideband_o[1].intr_rx_watermark),
-      .intr_tx_done_o(uart_sideband_o[1].intr_tx_done),
-      .intr_rx_overflow_o(uart_sideband_o[1].intr_rx_overflow),
-      .intr_rx_frame_err_o(uart_sideband_o[1].intr_rx_frame_err),
-      .intr_rx_break_err_o(uart_sideband_o[1].intr_rx_break_err),
-      .intr_rx_timeout_o(uart_sideband_o[1].intr_rx_timeout),
-      .intr_rx_parity_err_o(uart_sideband_o[1].intr_rx_parity_err),
-      .lsio_trigger_o(uart_sideband_o[1].lsio_trigger)
-  );
+  // UART1 removed (unused on the board; UART0 is the console). TX idles high.
+  always_comb begin
+    uart_sideband_o[1]        = '0;
+    uart_sideband_o[1].cio_tx = 1'b1;
+  end
 
   logic rom_req;
   logic [12 : 0] rom_addr;
@@ -404,58 +382,6 @@ module coralnpu_soc #(
       .io_external_devices_uart0_d_bits_user_rsp_intg(tl_uart0_i.d_user.rsp_intg),
       .io_external_devices_uart0_d_bits_user_data_intg(tl_uart0_i.d_user.data_intg),
 
-      // External Device Port: uart1
-      .io_external_devices_uart1_a_valid(tl_uart1_o.a_valid),
-      .io_external_devices_uart1_a_bits_opcode(tl_uart1_o.a_opcode),
-      .io_external_devices_uart1_a_bits_param(tl_uart1_o.a_param),
-      .io_external_devices_uart1_a_bits_size(tl_uart1_o.a_size),
-      .io_external_devices_uart1_a_bits_source(tl_uart1_o.a_source),
-      .io_external_devices_uart1_a_bits_address(tl_uart1_o.a_address),
-      .io_external_devices_uart1_a_bits_mask(tl_uart1_o.a_mask),
-      .io_external_devices_uart1_a_bits_data(tl_uart1_o.a_data),
-      .io_external_devices_uart1_a_bits_user_rsvd(tl_uart1_o.a_user.rsvd),
-      .io_external_devices_uart1_a_bits_user_instr_type(tl_uart1_o.a_user.instr_type),
-      .io_external_devices_uart1_a_bits_user_cmd_intg(tl_uart1_o.a_user.cmd_intg),
-      .io_external_devices_uart1_a_bits_user_data_intg(tl_uart1_o.a_user.data_intg),
-      .io_external_devices_uart1_d_ready(tl_uart1_o.d_ready),
-      .io_external_devices_uart1_a_ready(tl_uart1_i.a_ready),
-      .io_external_devices_uart1_d_valid(tl_uart1_i.d_valid),
-      .io_external_devices_uart1_d_bits_opcode(tl_uart1_i.d_opcode),
-      .io_external_devices_uart1_d_bits_param(tl_uart1_i.d_param),
-      .io_external_devices_uart1_d_bits_size(tl_uart1_i.d_size),
-      .io_external_devices_uart1_d_bits_source(tl_uart1_i.d_source),
-      .io_external_devices_uart1_d_bits_sink(tl_uart1_i.d_sink),
-      .io_external_devices_uart1_d_bits_data(tl_uart1_i.d_data),
-      .io_external_devices_uart1_d_bits_error(tl_uart1_i.d_error),
-      .io_external_devices_uart1_d_bits_user_rsp_intg(tl_uart1_i.d_user.rsp_intg),
-      .io_external_devices_uart1_d_bits_user_data_intg(tl_uart1_i.d_user.data_intg),
-
-      // External Device Port: i2c_master
-      .io_external_devices_i2c_master_a_valid(tl_i2c_h2d.a_valid),
-      .io_external_devices_i2c_master_a_bits_opcode(tl_i2c_h2d.a_opcode),
-      .io_external_devices_i2c_master_a_bits_param(tl_i2c_h2d.a_param),
-      .io_external_devices_i2c_master_a_bits_size(tl_i2c_h2d.a_size),
-      .io_external_devices_i2c_master_a_bits_source(tl_i2c_h2d.a_source),
-      .io_external_devices_i2c_master_a_bits_address(tl_i2c_h2d.a_address),
-      .io_external_devices_i2c_master_a_bits_mask(tl_i2c_h2d.a_mask),
-      .io_external_devices_i2c_master_a_bits_data(tl_i2c_h2d.a_data),
-      .io_external_devices_i2c_master_a_bits_user_rsvd(tl_i2c_h2d.a_user.rsvd),
-      .io_external_devices_i2c_master_a_bits_user_instr_type(tl_i2c_h2d.a_user.instr_type),
-      .io_external_devices_i2c_master_a_bits_user_cmd_intg(tl_i2c_h2d.a_user.cmd_intg),
-      .io_external_devices_i2c_master_a_bits_user_data_intg(tl_i2c_h2d.a_user.data_intg),
-      .io_external_devices_i2c_master_d_ready(tl_i2c_h2d.d_ready),
-      .io_external_devices_i2c_master_a_ready(tl_i2c_d2h.a_ready),
-      .io_external_devices_i2c_master_d_valid(tl_i2c_d2h.d_valid),
-      .io_external_devices_i2c_master_d_bits_opcode(tl_i2c_d2h.d_opcode),
-      .io_external_devices_i2c_master_d_bits_param(tl_i2c_d2h.d_param),
-      .io_external_devices_i2c_master_d_bits_size(tl_i2c_d2h.d_size),
-      .io_external_devices_i2c_master_d_bits_source(tl_i2c_d2h.d_source),
-      .io_external_devices_i2c_master_d_bits_sink(tl_i2c_d2h.d_sink),
-      .io_external_devices_i2c_master_d_bits_data(tl_i2c_d2h.d_data),
-      .io_external_devices_i2c_master_d_bits_error(tl_i2c_d2h.d_error),
-      .io_external_devices_i2c_master_d_bits_user_rsp_intg(tl_i2c_d2h.d_user.rsp_intg),
-      .io_external_devices_i2c_master_d_bits_user_data_intg(tl_i2c_d2h.d_user.data_intg),
-
       // External Device Port: clk_table
       .io_external_devices_clk_table_a_valid(tl_clk_table_h2d.a_valid),
       .io_external_devices_clk_table_a_bits_opcode(tl_clk_table_h2d.a_opcode),
@@ -502,19 +428,9 @@ module coralnpu_soc #(
       .io_external_ports_spi_csb            (spi_csb_i),               // spi_csb
       .io_external_ports_spi_mosi           (spi_mosi_i),              // spi_mosi
       .io_external_ports_spi_miso           (spi_miso_o),              // spi_miso
-      .io_external_ports_spim_sclk          (spim_sclk_o),
-      .io_external_ports_spim_csb           (spim_csb_o),
-      .io_external_ports_spim_mosi          (spim_mosi_o),
-      .io_external_ports_spim_miso          (spim_miso_i),
-      .io_external_ports_spim_clk_i         (spim_clk_i),
       .io_external_ports_gpio_o             (gpio_o),
       .io_external_ports_gpio_en_o          (gpio_en_o),
       .io_external_ports_gpio_i             (gpio_i),
-      .io_external_ports_spim_flash_sclk    (spim_flash_sclk_o),
-      .io_external_ports_spim_flash_csb     (spim_flash_csb_o),
-      .io_external_ports_spim_flash_mosi    (spim_flash_mosi_o),
-      .io_external_ports_spim_flash_miso    (spim_flash_miso_i),
-      .io_external_ports_spim_flash_clk_i   (spim_flash_clk_i),
 
       .io_async_ports_devices_ddr_clock(ddr_clk_i),
       .io_async_ports_devices_ddr_reset(ddr_rst),

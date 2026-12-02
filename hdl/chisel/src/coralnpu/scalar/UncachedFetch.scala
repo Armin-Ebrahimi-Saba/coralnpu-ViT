@@ -572,7 +572,11 @@ class UncachedFetch(p: Parameters) extends FetchUnit(p) {
     new InstructionBuffer(new FetchInstruction(p), p.fetchInstrSlots, window)
   )
   instructionBuffer.io.feedIn <> ctrl.io.bufferRequest
-  io.inst.lanes <> instructionBuffer.io.out.take(4)
+  // The buffer exposes fetchInstrSlots entries per cycle; decode consumes the
+  // first instructionLanes of them. Unused outputs are never taken.
+  require(p.instructionLanes <= p.fetchInstrSlots)
+  io.inst.lanes <> instructionBuffer.io.out.take(p.instructionLanes)
+  instructionBuffer.io.out.drop(p.instructionLanes).foreach(_.ready := false.B)
   instructionBuffer.io.flush := io.iflush.valid || branch.valid || io.debug_pc.valid
 
   val pc = RegInit(0.U(p.fetchAddrBits.W))

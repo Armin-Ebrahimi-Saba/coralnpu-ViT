@@ -67,8 +67,7 @@ class Lsu(p: Parameters) extends Module {
 
 object Lsu {
   def apply(p: Parameters): Lsu = {
-    // return Module(new LsuV2(p))
-    Module(new LsuV3(p))
+    if (p.useLsuV2) Module(new LsuV2(p)) else Module(new LsuV3(p))
   }
 }
 
@@ -1023,6 +1022,13 @@ class LsuV2(p: Parameters) extends Lsu(p) {
 
   // Tie-offs
   io.vldst := 0.U
+  // No VME tile load/store in V2: decode never issues VTLOAD/VTSTORE
+  // (p.enableVmeTileLsu is false), so these channels stay idle.
+  io.vme2lsu.foreach(_.ready := false.B)
+  io.lsu2vme.foreach { x =>
+    x.valid := false.B
+    x.bits  := 0.U.asTypeOf(x.bits)
+  }
 
   val opQueue = Module(new CircularBufferMulti(new LsuUOp(p), p.instructionLanes, 4))
   opQueue.io.flush := io.pipelineFlush
@@ -1523,7 +1529,7 @@ class LsuSuperSlot(p: Parameters) extends Module {
   // Max amount of bytes that a single instruction can operate on.
   // Elements are ordered logically (addr strictly ascending when unit-stride).
   // With RVV this is 8 vecs (seg8 or m8 and similar combinations)
-  val nCells                 = if (p.enableRvv) 8 * p.rvvVlenb else 4
+  val nCells                 = if (p.enableRvv) p.lsuMaxVregs * p.rvvVlenb else 4
   val indexWidth             = log2Ceil(nCells)
   val ctrWidth               = log2Ceil(nCells + 1)
   val windowSizeNormal       = math.min(nCells, p.lsuDataBytes)
@@ -3204,14 +3210,17 @@ class LsuSuperSlot(p: Parameters) extends Module {
       isIndexed: Boolean
     ): Vec[UInt] = {
       // nfields is 0-7, so x * segs === x * nfields + x
+      // Truncated to the cell index: with lsuMaxVregs < 8 the larger
+      // nfields products are unreachable (decode traps them, rvvLsuFits).
+      def cellIdx(x: UInt): UInt = x.pad(indexWidth)(indexWidth - 1, 0)
       val retE8 = VecInit.tabulate(p.rvvVlenb) { i =>
-        i.U * nfields + i.U
+        cellIdx(i.U * nfields + i.U)
       }
       val retE16 = VecInit.tabulate(p.rvvVlenb) { i =>
-        Cat((i / 2).U * nfields + (i / 2).U, (i % 2).U(1.W))
+        cellIdx(Cat((i / 2).U * nfields + (i / 2).U, (i % 2).U(1.W)))
       }
       val retE32 = VecInit.tabulate(p.rvvVlenb) { i =>
-        Cat((i / 4).U * nfields + (i / 4).U, (i % 4).U(2.W))
+        cellIdx(Cat((i / 4).U * nfields + (i / 4).U, (i % 4).U(2.W)))
       }
 
       // TODO: assert
@@ -3407,7 +3416,8 @@ class LsuSuperSlot(p: Parameters) extends Module {
         4.U -> (divByNf >> 2)
       )
     )
-    vstartOut.bits := vstart(log2Ceil(p.rvvVlen) - 1, 0)
+    // pad: with few cells (lsuMaxVregs) the cell index is narrower than vstart.
+    vstartOut.bits := vstart.pad(log2Ceil(p.rvvVlen))(log2Ceil(p.rvvVlen) - 1, 0)
   }
 }
 

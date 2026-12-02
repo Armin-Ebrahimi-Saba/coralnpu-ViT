@@ -240,6 +240,19 @@ parameters:
     description: "Enable ZVE32F RVV profile"
     default: true
     paramtype: vlogdefine
+  # The Zvt matrix engine (hdl/verilog/rvv/design/Zvt). Must match
+  # enableVme in //hdl/chisel/src/soc:SoCChiselConfig.scala: the Chisel side
+  # emits the vme2lsu/lsu2vme ports on RvvCoreWrapper only when it is set, and
+  # RvvCore.sv has them only under this define. A mismatch fails elaboration
+  # (missing port), not silently.
+  #
+  # Integer only here: its FP lanes are compiled out because ZVE32F_ON is not
+  # set (Zvt/zvt_pe_mulbulk.sv, zvt_pe_adder.sv).
+  ZVT_ON:
+    datatype: bool
+    description: "Enable the Zvt matrix engine"
+    default: true
+    paramtype: vlogdefine
 
 # -----------------------------------------------------------------------------
 # targets: the buildable configurations of this core. Each names the filesets it
@@ -286,13 +299,14 @@ targets:
       - ItcmSizeKBytes
       # 32 for the default memory config, 1024 for `_highmem`.
       - DtcmSizeKBytes
-      # The five defines below are fixed for every FPGA build of this core, so
+      # The six defines below are fixed for every FPGA build of this core, so
       # they are pinned here rather than left to the caller.
       - USE_GENERIC=true
       - FPGA_XILINX=true
       - FPGA_XILINX_7SERIES=true
       - TB_SUPPORT=true
       - VLEN_64=true
+      - ZVT_ON=true
       # ZVE32F_ON deliberately absent -- see the parameter comment above.
     # Backend-specific settings.
     tools:

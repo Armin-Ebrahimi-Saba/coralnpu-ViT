@@ -35,11 +35,10 @@ module rvv_backend_arb(
     localparam EVEN_NP_NUM = 3;
   `endif
 `else
-  `ifdef ZVT_ON
-    localparam EVEN_NP_NUM = 3;
-  `else
-    localparam EVEN_NP_NUM = 2;
-  `endif
+  // Without Zve32f the map is chosen by unit count, not by ZVT_ON: with
+  // NUM_ALU=1 (board build) ZVT's extra VME unit brings NUM_PU back to 8, the
+  // same shape as the no-ZVT map (no req[8]). NUM_PU=9 is ZVT with 2 ALUs.
+  localparam EVEN_NP_NUM = (`NUM_PU > 8) ? 3 : 2;
 `endif
 
 `ifdef ZVE32F_ON
@@ -66,10 +65,10 @@ assign item_even_np[1] = item[4];
     assign item_even_np[3] = item[10];
   `endif
 `else
-  `ifdef ZVT_ON
+  if (`NUM_PU > 8) begin : g_even_np8
     assign req_even_np[2] = req[8];
     assign item_even_np[2] = item[8];
-  `endif
+  end
 `endif
 
 
@@ -137,9 +136,9 @@ assign grant[4] = even_np_total_grant[1];
     assign grant[10] = even_np_total_grant[3];
   `endif
 `else
-  `ifdef ZVT_ON
+  if (`NUM_PU > 8) begin : g_grant8
     assign grant[8] = even_np_total_grant[2];
-  `endif
+  end
 `endif
 
 assign grant[3] = odd_np_total_grant[0];

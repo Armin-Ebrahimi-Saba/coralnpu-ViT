@@ -206,6 +206,12 @@ class CoralNPUChiselSubsystem(
             core_p.enableFloat = p.enableFloat
             core_p.enableZfbfmin = p.enableZfbfmin
             core_p.enableVectorBf16 = p.enableVectorBf16
+            require(!p.enableVme || p.enableRvv, "enableVme requires enableRvv")
+            core_p.enableVme = p.enableVme
+            core_p.instructionLanes = p.instructionLanes
+            core_p.enableDvu = p.enableDvu
+            core_p.useLsuV2 = p.useLsuV2
+            core_p.lsuMaxVregs = p.lsuMaxVregs
             core_p.enableAxiInstructionFetch = p.enableAxiInstructionFetch
             core_p.itcmSizeKBytes = itcmSize.kBytes
             core_p.dtcmSizeKBytes = dtcmSize.kBytes

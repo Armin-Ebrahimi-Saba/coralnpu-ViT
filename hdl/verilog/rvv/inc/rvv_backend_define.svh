@@ -109,8 +109,20 @@
 // drops both FMA grants without failing the build.
 //   ZVE32F on : NUM_ALU+NUM_PMTRDT+NUM_MUL+NUM_DIV+NUM_FMA+NUM_LSU must be 10
 //   ZVE32F off: NUM_ALU+NUM_PMTRDT+NUM_MUL+NUM_DIV+NUM_LSU        must be 8
+//   ZVE32F off + ZVT: arb picks its map from NUM_PU (8 or 9), so NUM_ALU may
+//   be 1 or 2 there.
 `define NUM_LSU                 2
-`define NUM_ALU                 2
+// Integer-only VME config (ZVT on, Zve32f off) = the Nexys Video board build:
+// one vector ALU (the compare-capable unit), saving ~6.4k LUTs. The Zve32f
+// arbiter maps (NUM_PU 10/11) are not generalised, so keep 2 ALUs there.
+`ifdef ZVT_ON
+  `ifndef ZVE32F_ON
+    `define NUM_ALU             1
+  `endif
+`endif
+`ifndef NUM_ALU
+  `define NUM_ALU               2
+`endif
 `define NUM_MUL                 2
 `define NUM_PMTRDT              1
 `define NUM_DIV                 1
@@ -249,9 +261,15 @@
 
 // ZVT
 `ifdef ZVT_ON
-  `define ZVT_RS_DEPTH        (`ZVT_LMUL*2)
+  // Board build: minimum depth. Floor = max(NUM_DP_UOP, ZVT_LMUL): the engine
+  // pops a whole ZVT_LMUL-uop group at once, so the queue must hold one.
+  // Upstream uses (`ZVT_LMUL*2) for back-to-back groups.
+  `define ZVT_RS_DEPTH        (`ZVT_LMUL)
   
-  `define NUM_MT              16
+  // Board build: 8 matrix tile registers (upstream 16). Two int32 (e32) tiles,
+  // mt0 and mt4, or eight e8 tiles. Tile numbers in instructions are taken
+  // modulo NUM_MT: software must use tiles < NUM_MT.
+  `define NUM_MT              8
   // 16 byte each subtile
   `define SUBTILE_SIZE        16
   `define NUM_BLK             4

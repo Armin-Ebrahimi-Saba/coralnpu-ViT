@@ -503,6 +503,51 @@ class DispatchV2(p: Parameters) extends Dispatch(p) {
     Seq.fill(p.instructionLanes)(true.B)
   }
   // ---------------------------------------------------------------------------
+  // Rvv load/store footprint vs. LSU capacity (p.lsuMaxVregs).
+  // The LsuV3 super-slot holds the whole register group of one load/store, so
+  // a group larger than its cells would silently lose data. Such instructions
+  // are refused here like vill (interlock + rvvFault -> illegal instruction).
+  // Computed from the programmed LMUL (lmul_orig), all in log2 registers.
+  def rvvLsuFits(i: Int): Bool = {
+    if (!p.enableRvv || p.lsuMaxVregs >= 8) { true.B }
+    else {
+      val inst     = io.inst(i).bits.inst
+      val nf       = inst(31, 29)
+      val mop      = inst(27, 26)
+      val umop     = inst(24, 20)
+      val width    = inst(14, 12)
+      val st       = io.rvvState.get.bits
+      val lmulLog2 = st.lmul_orig.asSInt              // 101..111 = -3..-1
+      val sewLog2  = Cat(0.U(1.W), st.sew).asSInt     // e8=0, e16=1, e32=2
+      val eewLog2  = MuxLookup(width, 0.S(4.W))(Seq(
+        "b000".U -> 0.S(4.W), "b101".U -> 1.S(4.W), "b110".U -> 2.S(4.W), "b111".U -> 3.S(4.W)))
+      val indexed  = mop(0)                           // 01, 11
+      val wholeReg = !indexed && !mop(1) && umop === "b01000".U
+      val maskOp   = !indexed && !mop(1) && umop === "b01011".U
+      val eewEmul  = eewLog2 -& sewLog2 +& lmulLog2   // EEW/SEW*LMUL
+      val dataEmul = Mux(indexed, lmulLog2.pad(6), eewEmul.pad(6))
+      val dataRegsLog2 = Mux(dataEmul < 0.S, 0.U, dataEmul.asUInt)
+      val maxLog2  = log2Ceil(p.lsuMaxVregs)
+      // NFIELDS*EMUL <= lsuMaxVregs  <=>  (nf+1) << dataRegsLog2 <= max
+      val dataOk   = ((nf +& 1.U) << dataRegsLog2(3, 0)) <= p.lsuMaxVregs.U
+      val indexOk  = !indexed || (eewEmul <= maxLog2.S)
+      val wholeOk  = (nf +& 1.U) <= p.lsuMaxVregs.U
+      Mux(maskOp, true.B, Mux(wholeReg, wholeOk, dataOk && indexOk))
+    }
+  }
+  val rvvLsuTooBig = (0 until p.instructionLanes).map { i =>
+    if (p.enableRvv) {
+      val d = decodedInsts(i)
+      val isTile = if (p.enableVme) d.rvv.get.bits.isVmeLdSt() else false.B
+      // VME tile row/col: TE elements of EEW inst[31:29] (0=e8,1=e16,2=e32),
+      // i.e. 1, 2 or 4 vregs (TE = VLENB). vtle32/vtse32 need 4.
+      val tileFits = (1.U << io.inst(i).bits.inst(30, 29)) <= p.lsuMaxVregs.U
+      d.rvv.get.valid && d.rvv.get.bits.isLoadStore() &&
+      Mux(isTile, !tileFits, !rvvLsuFits(i))
+    } else { false.B }
+  }
+
+  // ---------------------------------------------------------------------------
   // Rvv Vill
   // Only check vill at scalar dispatch for LSU instructions (vector loads/stores)
   // because they dual-dispatch to both the scalar LSU and the RVV pipeline.
@@ -515,7 +560,7 @@ class DispatchV2(p: Parameters) extends Dispatch(p) {
         decodedInsts(i).rvv.get.bits.isLoadStore() &&
         !decodedInsts(i).rvv.get.bits.isWholeRegisterLoadStore()
       val invalidVill = isNonWrLdSt && (configInvalid(i) || io.rvvState.get.bits.vill)
-      !invalidVill
+      !invalidVill && !rvvLsuTooBig(i)
     })
   } else {
     Seq.fill(p.instructionLanes)(true.B)
@@ -821,7 +866,7 @@ class DispatchV2(p: Parameters) extends Dispatch(p) {
           )
         }
         .getOrElse(Seq()) ++ Option
-        .when(p.enableVme) {
+        .when(p.enableVmeTileLsu) {
           val isVmeLoad = d.rvv.get.valid &&
             (d.rvv.get.bits.opcode === RvvCompressedOpcode.RVVLOAD) &&
             d.rvv.get.bits.isVmeLdSt()
@@ -946,7 +991,8 @@ class DispatchV2(p: Parameters) extends Dispatch(p) {
                                val villIsSet   = io.rvvState.get.valid && io.rvvState.get.bits.vill
                                val invalidVill = isNonWrLdSt && villIsSet
 
-                               io.inst(0).valid && (invalidVstart || invalidVill)
+                               io.inst(0).valid && (invalidVstart || invalidVill ||
+                                 (io.rvvState.get.valid && !configInvalid(0) && rvvLsuTooBig(0)))
                              } else {
                                false.B
                              })
@@ -1195,6 +1241,19 @@ object DecodeInstruction {
       val float      = FloatInstruction.decode(p, op, addr)
       val floatValid = float.valid && float.bits.validate_csrfrm(csrFrm)
       d.float.get := MakeValid(floatValid, float.bits)
+    }
+
+    // No divider: DIV/REM[U][W] decode to nothing, so `undef` is set and they
+    // raise an illegal-instruction trap.
+    if (!p.enableDvu) {
+      d.div   := false.B
+      d.divu  := false.B
+      d.rem   := false.B
+      d.remu  := false.B
+      d.divw  := false.B
+      d.divuw := false.B
+      d.remw  := false.B
+      d.remuw := false.B
     }
 
     // Stub out decoder state not used beyond pipeline0.

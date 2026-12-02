@@ -23,4 +23,5 @@ SRAM_BACKDOOR_TOPLEVELS = [
     "CoralNPUChiselSubsystemTestHarness",
     "CoralNPUChiselSubsystemHighmemTestHarness",
     "VmeCoreMiniAxi",
+    "VmeIntCoreMiniAxi",
 ]

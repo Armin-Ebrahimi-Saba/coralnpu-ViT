@@ -5,6 +5,12 @@
 `include "rvv_backend_div.svh"
 `endif
 
+// Compiled only when the Zve32f vector-float profile is enabled. FP-only:
+// its types (VEU_FMA, FDIV_RES_t, VFDIV, ...) are declared inside
+// `ifdef ZVE32F_ON in rvv_backend.svh, so without this guard the file fails
+// to elaborate when ZVE32F_ON is undefined, although every instantiation of
+// it is already guarded.
+`ifdef ZVE32F_ON
 module rvv_backend_fdiv_unit(
   clk,
   rst_n,
@@ -161,3 +167,4 @@ module rvv_backend_fdiv_unit(
   assign result.vsaturate = 'b0;
 
 endmodule
+`endif // ZVE32F_ON

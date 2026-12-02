@@ -273,6 +273,7 @@ module zvt_pe_array (
         vaInfoLo.idstFmt = fpnew_pkg::INT32;
         vaInfoHi.idstFmt = fpnew_pkg::INT32;        
       end
+    `ifdef ZVE32F_ON  // FP matmul; integer-only without it (see zvt_pe_mulbulk.sv)
       OPFVV: begin
         vaInfoLo.op      = FPMUL;
         vaInfoHi.op      = FPMUL;
@@ -281,6 +282,7 @@ module zvt_pe_array (
         vaInfoLo.fdstFmt = fpnew_pkg::FP32;
         vaInfoHi.fdstFmt = fpnew_pkg::FP32;
       end
+    `endif
     endcase
   end
   

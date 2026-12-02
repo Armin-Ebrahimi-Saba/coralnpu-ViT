@@ -50,6 +50,17 @@ case class CoreTlulParameters(
   enableZfbfmin: Boolean = true,
   enableVectorBf16: Boolean = true,
   enableAxiInstructionFetch: Boolean = true,
+  // VME (Zvt matrix engine). Requires enableRvv. Integer-only unless
+  // enableFloat, which is what turns on ZVE32F_ON and with it the FP lanes.
+  enableVme: Boolean = false,
+  // Scalar issue width (fetch/decode lanes, ALUs, branch units).
+  instructionLanes: Int = 4,
+  // Scalar integer divider; false makes DIV/REM trap as illegal.
+  enableDvu: Boolean = true,
+  // Older, much smaller load/store unit; no VME tile load/store.
+  useLsuV2: Boolean = false,
+  // LsuV3 capacity in vector registers (EMUL*NFIELDS bound); see Parameters.
+  lsuMaxVregs: Int = 8,
   memoryRegions: Seq[MemoryRegion]
 ) extends ModuleParameters
 
@@ -156,6 +167,25 @@ class SoCChiselConfig(itcmSize: MemorySize, dtcmSize: MemorySize, val xlen: Int 
         // inside its enableFloat branch; SCore.scala now stubs that port in
         // the else branch, so the two are independent.
         enableFloat = false,
+        // BF16 is a float extension; off along with the FPU.
+        enableZfbfmin = false,
+        enableVectorBf16 = false,
+        // Zvt matrix engine, integer only (int8 x int8 -> int32): with
+        // enableFloat off there is no ZVE32F_ON, so its FP lanes are compiled
+        // out and FP matmul decodes as illegal.
+        enableVme = true,
+        // Single-issue scalar core: one fetch/decode lane, one ALU, one
+        // branch unit. Cuts the 4-wide dispatch, regfile ports and LSU
+        // queue fan-in to fit the XC7A200T.
+        instructionLanes = 1,
+        // No scalar divider: DIV/REM trap. Software must avoid them
+        // (-march=rv32i_zmmul... so libgcc does division in software).
+        enableDvu = false,
+        // LsuV3 super-slot sized for 2 vregs (16 cells), not 8: at 8 its slot
+        // was 72.6k LUTs. Loads/stores with EMUL*NFIELDS > 2 trap as illegal,
+        // as do vtle32/vtse32 (a TE x int32 tile row is 4 vregs). Move int32
+        // accumulator rows with vtmv + whole-register vl2r/vs2r pairs.
+        lsuMaxVregs = 2,
         memoryRegions = memoryRegions,
       ),
       hostConnections = Map("io.tl_host" -> "coralnpu_core"),
@@ -190,19 +220,6 @@ class SoCChiselConfig(itcmSize: MemorySize, dtcmSize: MemorySize, val xlen: Int 
       )
     ),
     ChiselModuleConfig(
-      name = "spi_master",
-      moduleClass = "bus.SpiMaster",
-      params = SpiMasterParameters(lsuDataBits = 32),
-      deviceConnections = Map("io.tl" -> "spi_master"),
-      externalPorts = Seq(
-        ExternalPort("spim_sclk", Bool, Out, "io.spi.sclk"),
-        ExternalPort("spim_csb", Bool, Out, "io.spi.csb"),
-        ExternalPort("spim_mosi", Bool, Out, "io.spi.mosi"),
-        ExternalPort("spim_miso", Bool, In, "io.spi.miso"),
-        ExternalPort("spim_clk_i", Clk, In, "io.spi_clk_i")
-      )
-    ),
-    ChiselModuleConfig(
       name = "gpio",
       moduleClass = "bus.GPIO",
       params = GPIOModuleParameters(width = 8),
@@ -220,19 +237,6 @@ class SoCChiselConfig(itcmSize: MemorySize, dtcmSize: MemorySize, val xlen: Int 
       hostConnections = Map("io.tl_host" -> "dma"),
       deviceConnections = Map("io.tl_device" -> "dma"),
       externalPorts = Seq.empty
-    ),
-    ChiselModuleConfig(
-      name = "spi_master_flash",
-      moduleClass = "bus.SpiMaster",
-      params = SpiMasterParameters(lsuDataBits = 32),
-      deviceConnections = Map("io.tl" -> "spi_master_flash"),
-      externalPorts = Seq(
-        ExternalPort("spim_flash_sclk", Bool, Out, "io.spi.sclk"),
-        ExternalPort("spim_flash_csb", Bool, Out, "io.spi.csb"),
-        ExternalPort("spim_flash_mosi", Bool, Out, "io.spi.mosi"),
-        ExternalPort("spim_flash_miso", Bool, In, "io.spi.miso"),
-        ExternalPort("spim_flash_clk_i", Clk, In, "io.spi_clk_i")
-      )
     ),
     ChiselModuleConfig(
       name = "clint",

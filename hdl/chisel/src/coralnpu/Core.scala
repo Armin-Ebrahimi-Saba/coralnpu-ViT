@@ -111,6 +111,14 @@ object EmitCore extends App {
       p.fetchDataBits = arg.split("=")(1).toInt
     } else if (arg.startsWith("--enableRvv")) {
       p.enableRvv = arg.split("=")(1).toBoolean
+    } else if (arg.startsWith("--lsuMaxVregs")) {
+      p.lsuMaxVregs = arg.split("=")(1).toInt
+    } else if (arg.startsWith("--useLsuV2")) {
+      p.useLsuV2 = arg.split("=")(1).toBoolean
+    } else if (arg.startsWith("--enableDvu")) {
+      p.enableDvu = arg.split("=")(1).toBoolean
+    } else if (arg.startsWith("--instructionLanes")) {
+      p.instructionLanes = arg.split("=")(1).toInt
     } else if (arg.startsWith("--enableVme")) {
       p.enableVme = arg.split("=")(1).toBoolean
     } else if (arg.startsWith("--enableFloat")) {

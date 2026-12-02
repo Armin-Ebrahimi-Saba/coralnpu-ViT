@@ -660,6 +660,12 @@ class RvvCoreWrapper(p: Parameters)
 
   // Resources must be sorted topologically by dependency DAG
   setInline("rvv_backend_config.svh", GenerateBackendConfig(p))
+  // Packages first. rvv_backend.svh uses fpnew_pkg types (Zvt's rndMode and
+  // format fields under ZVT_ON), and Vivado reads the subsystem as one
+  // concatenated file in resource order, so the package must precede the
+  // first file that includes the header ("'fpnew_pkg' is not declared").
+  addResource("external/common_cells/src/cf_math_pkg.sv")
+  addResource("external/cvfpu/src/fpnew_pkg.sv")
   addResource("hdl/verilog/rvv/inc/rvv_backend_define.svh")
   addResource("hdl/verilog/rvv/inc/rvv_backend_opcode.svh")
   addResource("hdl/verilog/rvv/inc/rvv_backend.svh")
@@ -687,10 +693,8 @@ class RvvCoreWrapper(p: Parameters)
 
   // FPnew
   addResource("external/common_cells/include/common_cells/registers.svh")
-  addResource("external/common_cells/src/cf_math_pkg.sv")
   addResource("external/common_cells/src/lzc.sv")
   addResource("external/common_cells/src/rr_arb_tree.sv")
-  addResource("external/cvfpu/src/fpnew_pkg.sv")
   addResource("external/cvfpu/src/fpnew_cast_multi.sv")
   addResource("external/cvfpu/src/fpnew_classifier.sv")
   addResource("external/cvfpu/vendor/opene906/E906_RTL_FACTORY/gen_rtl/clk/rtl/gated_clk_cell.v")

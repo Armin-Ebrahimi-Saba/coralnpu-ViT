@@ -75,7 +75,9 @@ verilator_cocotb_model(
 
 verilator_cocotb_model(
     name = "rvv_core_mini_axi_model",
-    cflags = VERILATOR_BUILD_ARGS,
+    # SELRANGE: RvvFrontEnd LMUL-reduction branch, out of range at VLEN=64 but
+    # dead (REDUCE_LMUL=0). See vme_int_core_mini_axi_model.
+    cflags = VERILATOR_BUILD_ARGS + ["-Wno-SELRANGE"],
     hdl_toplevel = "RvvCoreMiniAxi",
     trace = False,
     verilog_source = "//hdl/chisel/src/coralnpu:RvvCoreMiniAxi.sv",
@@ -114,6 +116,26 @@ verilator_cocotb_model(
     hdl_toplevel = "VmeCoreMiniAxi",
     trace = False,
     verilog_source = "//hdl/chisel/src/coralnpu:VmeCoreMiniAxi.sv",
+    deps = [
+        "//hdl/verilog:sram_backdoor",
+    ],
+)
+
+# Integer-only VME: the FPGA SoC's configuration (no float, so no ZVE32F_ON
+# and Zvt's FP lanes compiled out). See //tests/cocotb/vme_test:vme_int_test.
+verilator_cocotb_model(
+    name = "vme_int_core_mini_axi_model",
+    cflags = [f for f in VERILATOR_BUILD_ARGS if f != "-DZVE32F_ON"] + [
+        "-DZVT_ON",
+        # Pre-existing, not Zvt: SELRANGE is RvvFrontEnd's LMUL-reduction
+        # branch, out of range at VLEN=64 but dead (RvvCore.sv sets
+        # REDUCE_LMUL=0); UNOPTFLAT is the vector divider's clz loop.
+        "-Wno-SELRANGE",
+        "-Wno-UNOPTFLAT",
+    ],
+    hdl_toplevel = "VmeIntCoreMiniAxi",
+    trace = False,
+    verilog_source = "//hdl/chisel/src/coralnpu:VmeIntCoreMiniAxi.sv",
     deps = [
         "//hdl/verilog:sram_backdoor",
     ],
