@@ -109,6 +109,15 @@ class CrossbarConfig(itcmSize: MemorySize, dtcmSize: MemorySize) {
     }
   }
 
+  // Register each host's socket port in both directions: a TlulFifoSync
+  // without pass-through, 2 entries so streaming keeps full rate.
+  // Without it a host's d-channel ready runs combinationally through the
+  // response steering into the devices' ready and the request arbiters: at
+  // 50 MHz on the Nexys Video the core -> SRAM handshake chain missed by
+  // 4.0 ns. Costs about one cycle each way per access. Off: not needed at
+  // the 36 MHz the board runs at, and not yet verified in simulation.
+  val registerHostPorts = false
+
   // List of all device (slave) interfaces with their address maps.
   // Nexys Video build: uart1, spi_master, spi_master_flash and i2c_master
   // removed (unused on the board; each cost ~2k LUTs of bus bridge).
@@ -132,7 +141,9 @@ class CrossbarConfig(itcmSize: MemorySize, dtcmSize: MemorySize) {
       "coralnpu_core" -> Seq("sram", "coralnpu_device", "rom", "uart0", "ddr_ctrl", "ddr_mem", "gpio", "dma", "clint", "plic", "clk_table"),
       "spi2tlul" -> Seq("coralnpu_device", "sram", "ddr_ctrl", "ddr_mem"),
       "dma" -> Seq("sram", "coralnpu_device", "rom", "ddr_ctrl", "ddr_mem", "gpio", "uart0", "clint", "plic", "clk_table"),
-      "autoboot" -> Seq("coralnpu_device")
+      // Also the debug system-bus master (fpga_rvlab/rtl/dbg_sysbus.sv) when autoboot
+      // is off: TCMs/CSRs, SRAM, DDR and the console UART.
+      "autoboot" -> Seq("coralnpu_device", "sram", "ddr_ctrl", "ddr_mem", "uart0")
     )
     if (enableTestHarness) {
       baseConnections + ("test_host_32" -> Seq("rom", "sram", "uart0", "coralnpu_device", "ddr_ctrl", "ddr_mem", "gpio", "dma", "clint", "plic", "clk_table"))

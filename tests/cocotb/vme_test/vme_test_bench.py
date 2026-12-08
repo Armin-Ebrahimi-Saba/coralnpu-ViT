@@ -291,7 +291,9 @@ async def vme_matmul_int8_test(dut):
         # vtzero-initialized full-tile multiply, max configurable tk.
         dict(impl="vtmmu_mt0", signed_a=False, init=0, tm=MM_DIM, tn=MM_DIM, tk=3),
         # Accumulate onto a preloaded tile (exercises vtmv.t.v), tile mt4.
-        dict(impl="vtmmu_mt4", signed_a=False, init=1, tm=MM_DIM, tn=MM_DIM, tk=2),
+        # Integer-only cores have NUM_MT = 4: mt0 is their only e32 tile.
+        dict(impl="vtmmu_mt0" if _INT_ONLY else "vtmmu_mt4", signed_a=False,
+             init=1, tm=MM_DIM, tn=MM_DIM, tk=2),
         # Signed A operand.
         dict(impl="vtmms_mt0", signed_a=True, init=1, tm=MM_DIM, tn=MM_DIM, tk=3),
         # Tail case: elements outside [0,tm)x[0,tn) must keep their preload.

@@ -45,6 +45,9 @@ module zvt_ctrl (
   ,miscRtMtIdx
 `endif
 );
+  // Tile-index width. {tile[MTW-1:2], x, y} is written MTW'({tile >> 2, x, y})
+  // so it stays legal when NUM_MT = 4 (no bits above the e32 sub-tile pair).
+  localparam int MTW = $clog2(`NUM_MT);
 
 // interface signals
   input  logic                      clk;
@@ -342,7 +345,7 @@ module zvt_ctrl (
           automatic int first = uop_index[1:0]*(`TE/4) + 2*p;  // first element of this pair
           if(pattern) begin
             // column `index`; elements are rows first, first+1
-            mvlsuReadMtIdx[0][p]  = {tile[$clog2(`NUM_MT)-1:2], uop_index[1], index[1]};
+            mvlsuReadMtIdx[0][p]  = MTW'({tile >> 2, uop_index[1], index[1]});
             mvlsuReadSubIdx[0][p] = ($clog2(`NUM_SUBTILE))'(index/4) +
                                     ($clog2(`NUM_SUBTILE))'(((first/2) % (`TE/4))*`TE/4);
 
@@ -360,7 +363,7 @@ module zvt_ctrl (
           end
           else begin
             // row `index`; elements are columns first, first+1
-            mvlsuReadMtIdx[0][p]  = {tile[$clog2(`NUM_MT)-1:2], index[$clog2(`TE/2)], 1'(first/2)};
+            mvlsuReadMtIdx[0][p]  = MTW'({tile >> 2, index[$clog2(`TE/2)], 1'(first/2)});
             mvlsuReadSubIdx[0][p] = ($clog2(`NUM_SUBTILE))'(index[$clog2(`TE/2)-1:1]*`TE/4) +
                                     ($clog2(`NUM_SUBTILE))'(first/4);
 
@@ -479,10 +482,10 @@ module zvt_ctrl (
       default: begin  // EEW32
         for(int i=0; i<`TE/4*`COMPRATIO; i++) begin
           for(int j=0; j<`TE/2/2; j++) begin
-            zeroWriteMtIdx[0][`TE/4*i+j] = {tile[$clog2(`NUM_MT)-1:2], 2'd0};
-            zeroWriteMtIdx[1][`TE/4*i+j] = {tile[$clog2(`NUM_MT)-1:2], 2'd1};
-            zeroWriteMtIdx[2][`TE/4*i+j] = {tile[$clog2(`NUM_MT)-1:2], 2'd2};
-            zeroWriteMtIdx[3][`TE/4*i+j] = {tile[$clog2(`NUM_MT)-1:2], 2'd3};
+            zeroWriteMtIdx[0][`TE/4*i+j] = MTW'({tile >> 2, 2'd0});
+            zeroWriteMtIdx[1][`TE/4*i+j] = MTW'({tile >> 2, 2'd1});
+            zeroWriteMtIdx[2][`TE/4*i+j] = MTW'({tile >> 2, 2'd2});
+            zeroWriteMtIdx[3][`TE/4*i+j] = MTW'({tile >> 2, 2'd3});
             
             zeroWriteSubIdx[0][`TE/4*i+j] = (`SUBTILE_SIZE)'((`TE/4)*(`TE/4*`COMPRATIO)*cnt+`TE/4*i+j);
             zeroWriteSubIdx[1][`TE/4*i+j] = (`SUBTILE_SIZE)'((`TE/4)*(`TE/4*`COMPRATIO)*cnt+`TE/4*i+j);

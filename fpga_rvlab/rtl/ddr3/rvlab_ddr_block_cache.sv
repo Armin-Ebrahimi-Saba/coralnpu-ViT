@@ -34,7 +34,7 @@ module rvlab_ddr_block_cache #(
 );
 
   import rvlab_ddr_pkg::*;
-  import tlul_pkg::*;
+  import rvl_tlul_pkg::*;
 
 
   /* Memory */

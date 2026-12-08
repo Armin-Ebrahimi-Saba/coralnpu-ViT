@@ -61,6 +61,8 @@ case class CoreTlulParameters(
   useLsuV2: Boolean = false,
   // LsuV3 capacity in vector registers (EMUL*NFIELDS bound); see Parameters.
   lsuMaxVregs: Int = 8,
+  // Registered branch redirect + dispatch stall behind branches; see Parameters.
+  registerBranchRedirect: Boolean = false,
   memoryRegions: Seq[MemoryRegion]
 ) extends ModuleParameters
 
@@ -186,6 +188,13 @@ class SoCChiselConfig(itcmSize: MemorySize, dtcmSize: MemorySize, val xlen: Int 
         // as do vtle32/vtse32 (a TE x int32 tile row is 4 vregs). Move int32
         // accumulator rows with vtmv + whole-register vl2r/vs2r pairs.
         lsuMaxVregs = 2,
+        // Cut the branch-compare -> fetch-flush -> dispatch -> retirement
+        // buffer loop, the worst path at 50 MHz (-6.6 ns, 43 logic levels).
+        registerBranchRedirect = true,
+        // Not LsuV2: it is 15k LUTs smaller and was 1.3 ns faster at 50 MHz,
+        // but with it //tests/cocotb/vme_test:vme_int_test's
+        // vme_matmul_int8_test hangs (vle8 + vtmms + vtmv/vs2r, no tile
+        // load/store); with LsuV3 every VME test passes.
         memoryRegions = memoryRegions,
       ),
       hostConnections = Map("io.tl_host" -> "coralnpu_core"),

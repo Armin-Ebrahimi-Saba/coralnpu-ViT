@@ -45,5 +45,7 @@ VME_INT_CORE_MINI_AXI_COMMON_GEN_FLAGS = [
     "--instructionLanes=1",
     "--enableDvu=False",
     "--lsuMaxVregs=2",
+    # Registered branch redirect, as on the board (SoCChiselConfig).
+    "--registerBranchRedirect=True",
     "--useAxi",
 ]

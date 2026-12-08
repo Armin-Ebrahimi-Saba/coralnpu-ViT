@@ -72,12 +72,42 @@ filesets:
       # chip_rvlab.sv instantiates and connects to the SoC's debug port.
       - pulp-platform:riscv-dbg:0.1
     files:
+      # rvlab DDR3 stack (rtl/ddr3/README.md). Its old TL-UL/prim library is
+      # renamed rvl_* so it cannot collide with the OpenTitan copies the SoC
+      # uses. Packages first.
+      - rtl/ddr3/lib/rvl_top_pkg.sv
+      - rtl/ddr3/lib/rvl_tlul_pkg.sv
+      - rtl/ddr3/ddr_ctrl_reg_pkg.sv
+      - rtl/ddr3/rvlab_ddr_pkg.sv
+      - rtl/ddr3/lib/rvl_prim_flop_2sync.sv
+      - rtl/ddr3/lib/rvl_prim_fifo_async.sv
+      - rtl/ddr3/lib/rvl_prim_subreg.sv
+      - rtl/ddr3/lib/rvl_prim_subreg_ext.sv
+      - rtl/ddr3/lib/rvl_tlul_err.sv
+      - rtl/ddr3/lib/rvl_tlul_err_resp.sv
+      - rtl/ddr3/lib/rvl_tlul_adapter_reg.sv
+      - rtl/ddr3/ddr_ctrl_reg_top.sv
+      - rtl/ddr3/student_tl_watch.sv
+      - rtl/ddr3/student_tl_rsp_hold.sv
+      - rtl/ddr3/rvlab_ddr_cdc_fifo.sv
+      - rtl/ddr3/rvlab_ddr_clkmgr.sv
+      - rtl/ddr3/rvlab_ddr_block_cache.sv
+      - rtl/ddr3/rvlab_ddr_cache.sv
+      - rtl/ddr3/rvlab_ddr_prefetch.sv
+      - rtl/ddr3/rvlab_ddr_blkmgr.sv
+      - rtl/ddr3/rvlab_tlul_ddr.sv
+      - rtl/ddr3/ddr3_controller.v: {file_type: verilogSource}
+      - rtl/ddr3/ddr3_phy.v: {file_type: verilogSource}
+      - rtl/ddr3/ddr3_top.v: {file_type: verilogSource}
+      # SoC ddr_mem AXI port -> rvlab TL-UL; ddr_ctrl AXI port terminated.
+      - rtl/ddr_axi2tl.sv
+      - rtl/ddr_axi_tieoff.sv
       # Board top level: pads -> IOBUFs -> coralnpu_soc, plus the JTAG tap.
       - rtl/chip_rvlab.sv
       # 7-series MMCM clock generation from the board's 100 MHz oscillator.
       - rtl/clkgen_rvlab.sv
-      # AXI terminator standing in for the absent DDR controller.
-      - rtl/ddr_axi_tieoff.sv
+      # Debug system bus access (sbcs/sbaddress0/sbdata0) on the DMI.
+      - rtl/dbg_sysbus.sv
     # Applies to every file in this fileset. `systemVerilogSource` tells Vivado
     # to read them with the SystemVerilog parser rather than as Verilog-2001.
     file_type: systemVerilogSource
@@ -88,6 +118,8 @@ filesets:
       # Pin assignments, clock definitions and clock groups. See the header of
       # that file for the full story.
       - pins_rvlab.xdc
+      # DDR3 pins, IO standards and the DDR3 MMCM's generated clocks.
+      - rtl/ddr3/rvlab_ddr.xdc
     # `xdc` makes Vivado add the file as a constraints source rather than an RTL
     # source, so it is read after elaboration.
     file_type: xdc
@@ -283,11 +315,11 @@ targets:
     # default above unless the caller overrides it on the command line"; a
     # `Name=value` entry pins the value here so callers cannot get it wrong.
     parameters:
-      # Passed through from Bazel: --ClockFrequencyMhz=50.
+      # Passed through from Bazel (fpga_rvlab/BUILD): --ClockFrequencyMhz=35.
       - ClockFrequencyMhz
-      # Passed through from Bazel: --IspClockFrequencyMhz=10.
+      # Passed through from Bazel: --IspClockFrequencyMhz=25.
       - IspClockFrequencyMhz
-      # Passed through from Bazel: --SpimClockFrequencyMhz=100.
+      # Passed through from Bazel: --SpimClockFrequencyMhz=125.
       - SpimClockFrequencyMhz
       # Set only by the `_rom` build variants.
       - MemInitFile

@@ -47,12 +47,12 @@ module student_tl_rsp_hold #(
     input  logic rst_ni,
 
     // Bus side (this module looks like the device).
-    input  tlul_pkg::tl_h2d_t tl_h_i,
-    output tlul_pkg::tl_d2h_t tl_h_o,
+    input  rvl_tlul_pkg::tl_h2d_t tl_h_i,
+    output rvl_tlul_pkg::tl_d2h_t tl_h_o,
 
     // Cache side (this module looks like the host, and is always ready).
-    output tlul_pkg::tl_h2d_t tl_d_o,
-    input  tlul_pkg::tl_d2h_t tl_d_i
+    output rvl_tlul_pkg::tl_h2d_t tl_d_o,
+    input  rvl_tlul_pkg::tl_d2h_t tl_d_i
 );
 
   localparam int unsigned PTRW = (DEPTH <= 1) ? 1 : $clog2(DEPTH);
@@ -63,17 +63,17 @@ module student_tl_rsp_hold #(
   // fifo occupancy and the cache's own a_ready, so storing them would leave
   // flops with no load for synthesis to strip.
   typedef struct packed {
-    tlul_pkg::tl_d_op_e                d_opcode;
+    rvl_tlul_pkg::tl_d_op_e                d_opcode;
     logic                       [2:0]  d_param;
-    logic  [top_pkg::TL_SZW-1:0]       d_size;
-    logic  [top_pkg::TL_AIW-1:0]       d_source;
-    logic  [top_pkg::TL_DIW-1:0]       d_sink;
-    logic   [top_pkg::TL_DW-1:0]       d_data;
-    logic  [top_pkg::TL_DUW-1:0]       d_user;
+    logic  [rvl_top_pkg::TL_SZW-1:0]       d_size;
+    logic  [rvl_top_pkg::TL_AIW-1:0]       d_source;
+    logic  [rvl_top_pkg::TL_DIW-1:0]       d_sink;
+    logic   [rvl_top_pkg::TL_DW-1:0]       d_data;
+    logic  [rvl_top_pkg::TL_DUW-1:0]       d_user;
     logic                              d_error;
   } rsp_payload_t;
 
-  function automatic rsp_payload_t to_payload(input tlul_pkg::tl_d2h_t r);
+  function automatic rsp_payload_t to_payload(input rvl_tlul_pkg::tl_d2h_t r);
     to_payload = '{d_opcode: r.d_opcode, d_param: r.d_param, d_size: r.d_size,
                    d_source: r.d_source, d_sink: r.d_sink, d_data: r.d_data,
                    d_user: r.d_user, d_error: r.d_error};

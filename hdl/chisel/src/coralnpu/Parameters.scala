@@ -93,6 +93,14 @@ class Parameters(var m: Seq[MemoryRegion] = Seq(), val hartId: Int = 0, var xlen
   // cell windowing is O(window * cells)). Decode traps vector loads/stores
   // whose register footprint exceeds it (see Decode.scala, rvvLsuFits).
   var lsuMaxVregs        = 8
+  // Register the branch unit's redirect before it reaches fetch, and stall
+  // dispatch while a Bru op executes and for the cycle after a taken one.
+  // Without it the branch compare, the fetch-buffer flush, dispatch and the
+  // retirement-buffer enqueue form one combinational path (~43 logic levels,
+  // the FPGA's critical path). Costs one bubble per branch/jump, two when
+  // taken. Single-lane only: with more lanes a taken branch also squashes
+  // younger lanes of its own dispatch group in the same cycle.
+  var registerBranchRedirect = false
 
   // Enable extra logic for verification purposes.
   var enableVerification = false

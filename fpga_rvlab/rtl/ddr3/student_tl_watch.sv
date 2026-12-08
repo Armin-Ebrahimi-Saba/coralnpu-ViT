@@ -46,8 +46,8 @@ module student_tl_watch #(
     input  logic rst_ni,
 
     // Snooped device port: what the bus presents to the DDR3 subsystem.
-    input  tlul_pkg::tl_h2d_t tl_h2d_i,
-    input  tlul_pkg::tl_d2h_t tl_d2h_i,
+    input  rvl_tlul_pkg::tl_h2d_t tl_h2d_i,
+    input  rvl_tlul_pkg::tl_d2h_t tl_d2h_i,
 
     output logic [31:0] wdog_addr_o,
     output logic [31:0] wdog_stat_o

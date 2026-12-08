@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: SHL-2.1
 // SPDX-FileCopyrightText: 2026 RVLab Contributors
 
+// Nexys Video CoralNPU build: always the real DDR3 path (rvlab passed this
+// as a global define).
+`ifndef WITH_EXT_DRAM
+`define WITH_EXT_DRAM
+`endif
+
 module rvlab_tlul_ddr (
   input logic clk_i,  // sys_clk
   input logic rst_ni,
@@ -8,10 +14,10 @@ module rvlab_tlul_ddr (
   input logic clk_100mhz_i,
 
   // TL-UL slave interface
-  input  tlul_pkg::tl_h2d_t tl_i,
-  output tlul_pkg::tl_d2h_t tl_o,
-  input  tlul_pkg::tl_h2d_t tl_ctrl_i,
-  output tlul_pkg::tl_d2h_t tl_ctrl_o,
+  input  rvl_tlul_pkg::tl_h2d_t tl_i,
+  output rvl_tlul_pkg::tl_d2h_t tl_o,
+  input  rvl_tlul_pkg::tl_h2d_t tl_ctrl_i,
+  output rvl_tlul_pkg::tl_d2h_t tl_ctrl_o,
 
   inout  wire [15:0] ddr3_dq,
   inout  wire [ 1:0] ddr3_dqs_n,
@@ -145,8 +151,8 @@ module rvlab_tlul_ddr (
   ddr3_h2d_t blockmgr_req, llc_req, prefetch_req;
   ddr3_d2h_t blockmgr_rsp, llc_rsp, prefetch_rsp;
 
-  tlul_pkg::tl_h2d_t cache_req, err_resp_req;
-  tlul_pkg::tl_d2h_t cache_rsp, err_resp_rsp;
+  rvl_tlul_pkg::tl_h2d_t cache_req, err_resp_req;
+  rvl_tlul_pkg::tl_d2h_t cache_rsp, err_resp_rsp;
 
   // rvlab_ddr_cache ignores its front-end d_ready and pulses d_valid for a
   // single cycle, so a host that is unready on that cycle loses the response
@@ -154,8 +160,8 @@ module rvlab_tlul_ddr (
   // the retry timer the accelerator needs without this. The skid buffer takes
   // every response the cycle it is offered and holds it for the real host, so
   // the cache is never asked to honour a d_ready it does not implement.
-  tlul_pkg::tl_h2d_t llc_req_tl;
-  tlul_pkg::tl_d2h_t llc_rsp_tl;
+  rvl_tlul_pkg::tl_h2d_t llc_req_tl;
+  rvl_tlul_pkg::tl_d2h_t llc_rsp_tl;
 
   /* The skid buffer was added for the cache's d_ready defect, before the
    * a_ready mux above was found and fixed. Its credit throttle deasserts
@@ -213,7 +219,7 @@ module rvlab_tlul_ddr (
   //   assertion of both d_valid signals should be
   //   generally nearly impossible.
 
-  tlul_err_resp ddr_err_i (
+  rvl_tlul_err_resp ddr_err_i (
     .clk_i,
     .rst_ni,
     .tl_h_i(err_resp_req),
@@ -242,7 +248,7 @@ module rvlab_tlul_ddr (
      * request, not from whichever one happens to be answering this cycle.
      *
      * Taking it from err_resp_rsp above is wrong once calibration completes:
-     * tlul_err_resp holds a_ready high whenever it is idle, but its a_valid is
+     * rvl_tlul_err_resp holds a_ready high whenever it is idle, but its a_valid is
      * forced to zero here, so it never takes anything. A request issued while
      * the cache is not ready was therefore handshaked away by the bus and
      * accepted by nobody, and no response for it can ever exist. Measured on
@@ -266,9 +272,12 @@ module rvlab_tlul_ddr (
    * verified byte for byte in DDR3 over JTAG -- are reported "not found":
    * the directory scan reads a line belonging to the accelerator's arena.
    *
-   * Bypassing costs read bandwidth. Correctness first; the prefetcher needs
-   * repairing before it is switched back on. */
-  localparam bit USE_PREFETCH = 1'b0;
+   * Repaired since: the prefetcher reused a slot whose DRAM response was
+   * still in flight (a Stale entry, or a Pending one it had wrongly marked
+   * Invalid), so the late response landed as another address's data. With
+   * both fixed in rvlab_ddr_prefetch.sv the aliasing test passes 256/256
+   * with the prefetcher in the path, and it is back on. */
+  localparam bit USE_PREFETCH = 1'b1;
 
   if (USE_PREFETCH) begin : gen_prefetch
     rvlab_ddr_prefetch prefetcher_i (
@@ -490,7 +499,7 @@ module rvlab_tlul_ddr (
 
   /* CTRL clock -> SYS clock domain */
 
-  prim_flop_2sync #(
+  rvl_prim_flop_2sync #(
     .Width(1)
   ) sync_calib_complete_i (
     .clk_i,
@@ -499,7 +508,7 @@ module rvlab_tlul_ddr (
     .q     (ctrl_calib_complete)
   );
 
-  prim_flop_2sync #(
+  rvl_prim_flop_2sync #(
     .Width(5)
   ) sync_calib_status_i (
     .clk_i,
@@ -510,7 +519,7 @@ module rvlab_tlul_ddr (
 
   /* SYS clock -> CTRL clock domain */
 
-  prim_flop_2sync #(
+  rvl_prim_flop_2sync #(
     .Width(1)
   ) sync_self_refresh_i (
     .clk_i (clk_ctrl),
@@ -519,7 +528,7 @@ module rvlab_tlul_ddr (
     .q     (ddr3_self_refresh)
   );
 
-  prim_flop_2sync #(
+  rvl_prim_flop_2sync #(
     .Width(1)
   ) sync_ddr_reset_i (
     .clk_i (clk_ctrl),
@@ -551,7 +560,7 @@ module rvlab_tlul_ddr (
   assign ctrl_calib_complete = '0;
   assign ctrl_calib_status = '0;
 
-  tlul_err_resp ddr_err_i (
+  rvl_tlul_err_resp ddr_err_i (
     .clk_i,
     .rst_ni,
     .tl_h_i(tl_i),

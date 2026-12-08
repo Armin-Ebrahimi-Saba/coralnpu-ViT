@@ -19,5 +19,10 @@ filegroup(
     srcs = glob([
         "*.sv",
         "*.core",
+        "ddr3/**/*.sv",
+        "ddr3/*.v",
+        "ddr3/*.xdc",
     ]),
 )
+
+exports_files(["ddr3/rvlab_ddr.xdc"])

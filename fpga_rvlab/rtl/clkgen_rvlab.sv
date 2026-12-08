@@ -17,23 +17,19 @@
 // The board provides a single-ended 100 MHz oscillator, so unlike the Nexus
 // clkgen there is no IBUFDS here.
 //
-// The VCO runs at 900 MHz (100 MHz * 9), not the 1200 MHz the RVLab reference
-// design uses. That is a consequence of the main clock having to be 18 MHz:
-// CLKOUT0_DIVIDE_F only takes multiples of 0.125, and clk_table reports the
-// frequency to software as an integer MHz, so the main clock must be an
-// integer that divides the VCO into an eighth. At a 1200 MHz VCO the integer
-// frequencies below this design's ~19.7 MHz Fmax stop at 16; at 900 MHz, 18
-// works exactly (900 / 18 = 50.000).
+// The VCO runs at 875 MHz (100 MHz * 8.75), not the 1200 MHz the RVLab
+// reference design uses. clk_table reports the main clock to software as an
+// integer MHz, and both CLKFBOUT_MULT_F and CLKOUT0_DIVIDE_F take multiples
+// of 0.125, so VCO = 25 * f with a divide of 25 reaches any integer f from
+// 24 to 48 MHz inside the -1 part's 600..1200 MHz VCO range. 875 gives the
+// 35 MHz this design closes at (900 MHz, used for 18 MHz and then 36, cannot
+// make 35: 900 / 35 = 25.714).
 //
-// SPIM moves to 90 MHz with it, and that is not cosmetic. pins_rvlab.xdc puts
-// clk_main, clk_spim and clk_isp in a single asynchronous group (they all come
-// off this MMCM), so crossings *between* them are analysed synchronously. At
-// 20/100 MHz the ratio was exactly 5:1 and those ~460 paths closed. At 18/100
-// it is 50:9, the common period stretches to 500 ns, and Vivado finds edge
-// pairs about a nanosecond apart -- measured -0.893 ns WNS over 347 failing
-// endpoints, plus hold violations, on a build whose clk_main was otherwise
-// clean at +0.919. 90 MHz restores 5:1 and with it a slightly *larger* setup
-// window than the design had before (11.111 ns rather than 10.000).
+// Moving the VCO means moving SPIM and ISP too: their dividers are integers
+// (int'(VcoFreqMhz) / f, truncating), so f must divide the VCO exactly or
+// the clock silently comes out at another frequency. 875 / 7 = 125 MHz and
+// 875 / 35 = 25 MHz. Neither clock has a consumer in this SoC (no SPI
+// masters, no ISP), so their ratio to clk_main creates no timed crossings.
 module clkgen_rvlab
     #(parameter int ClockFrequencyMhz = 50,
       parameter int IspClockFrequencyMhz = 10,
@@ -47,12 +43,13 @@ module clkgen_rvlab
      output clk_isp_o,
      output clk_spim_o,
      output rst_no,
-     output locked_o);
+     output locked_o,
+     output clk_100_o);  // the BUFG'd input clock, for other MMCMs (DDR3)
 
   // Keep every divider derived from VcoFreqMhz. The two integer ones used to
   // repeat the 1200 literal, which is exactly the kind of duplication that
   // silently mis-scales the SPIM and ISP clocks when the VCO moves.
-  localparam real VcoFreqMhz = 900.0;
+  localparam real VcoFreqMhz = 875.0;
   localparam real VcoMultF = VcoFreqMhz / 100.0;  // 100 MHz board oscillator.
   localparam real Clkout0DivideF = VcoFreqMhz / ClockFrequencyMhz;
   localparam int Clkout2Divide = int'(VcoFreqMhz) / SpimClockFrequencyMhz;
@@ -147,4 +144,5 @@ module clkgen_rvlab
   // reset
   assign rst_no = locked_pll & rst_ni & srst_ni;
   assign locked_o = locked_pll;
+  assign clk_100_o = clk_in_buf;
 endmodule

@@ -113,6 +113,8 @@ object EmitCore extends App {
       p.enableRvv = arg.split("=")(1).toBoolean
     } else if (arg.startsWith("--lsuMaxVregs")) {
       p.lsuMaxVregs = arg.split("=")(1).toInt
+    } else if (arg.startsWith("--registerBranchRedirect")) {
+      p.registerBranchRedirect = arg.split("=")(1).toBoolean
     } else if (arg.startsWith("--useLsuV2")) {
       p.useLsuV2 = arg.split("=")(1).toBoolean
     } else if (arg.startsWith("--enableDvu")) {

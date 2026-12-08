@@ -87,16 +87,16 @@ set_property -dict { PACKAGE_PIN R4  IOSTANDARD LVCMOS33 } [get_ports { clk_100m
 # instance `pll`). Vivado can usually infer generated clocks from an MMCM on its
 # own, but naming them explicitly gives stable, readable names in timing reports
 # and in the -include_generated_clocks group at the bottom of this file.
-# CLKOUT0 -> main SoC clock, 900 MHz VCO / 50 = 18 MHz by default. The divider
-# follows the ClockFrequencyMhz parameter, so no ratio is hard-coded here.
+# CLKOUT0 -> main SoC clock, 875 MHz VCO / 25 = 35 MHz. The divider follows
+# the ClockFrequencyMhz parameter, so no ratio is hard-coded here.
 create_generated_clock -name clk_main [get_pin i_clkgen/pll/CLKOUT0]
-# CLKOUT2 -> SPI master bit clock source, 900 / 10 = 90 MHz by default. The
-# 5:1 ratio against clk_main is load-bearing -- see the async group at the
-# bottom of this file, which covers all three MMCM outputs as one group and so
-# leaves clk_main <-> clk_spim analysed synchronously.
+# CLKOUT2 -> SPI master bit clock source, 875 / 7 = 125 MHz. No consumer in
+# this SoC (the SPI masters are not in CrossbarConfig); if one is added, its
+# crossings with clk_main are analysed synchronously (one async group below
+# covers all three MMCM outputs), so keep the two in an integral ratio.
 create_generated_clock -name clk_spim [get_pin i_clkgen/pll/CLKOUT2]
-# CLKOUT4 -> ISP clock, 900 / 90 = 10 MHz by default. The ISP has no camera
-# wired up on this board, but the SoC still expects the clock to be running.
+# CLKOUT4 -> ISP clock, 875 / 35 = 25 MHz. No ISP in this SoC; the clock is
+# kept so the port structure stays the same.
 create_generated_clock -name clk_isp [get_pin i_clkgen/pll/CLKOUT4]
 
 # -----------------------------------------------------------------------------

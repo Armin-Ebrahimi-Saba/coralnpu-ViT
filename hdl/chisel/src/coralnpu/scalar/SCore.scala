@@ -95,7 +95,6 @@ class SCore(p: Parameters) extends Module {
 
   dispatch.io.single_step := csr.io.dm.single_step || csr.io.dm.dcsr_step
   dispatch.io.debug_mode  := csr.io.dm.debug_mode
-  fetch.io.debug_pc       := csr.io.dm.debug_pc
 
   val alu = Seq.fill(p.instructionLanes)(Alu(p))
   val bru = (0 until p.instructionLanes).map(x => Seq(Bru(p, x == 0))).reduce(_ ++ _)
@@ -103,7 +102,27 @@ class SCore(p: Parameters) extends Module {
   val dvu = Option.when(p.enableDvu)(Dvu(p))
 
   // Wire up the core.
-  val branchTaken = bru.map(x => x.io.taken.valid).reduce(_ || _)
+  //
+  // registerBranchRedirect: fetch sees the redirect one cycle late (redirectQ),
+  // and dispatch is held while a Bru op executes and while redirectQ is
+  // pending, so neither fetch nor dispatch depends on the compare result in
+  // the cycle it is computed. Everything here that used "a branch is taken
+  // this cycle" uses branchPending instead, a superset made of registers.
+  require(!p.registerBranchRedirect || p.instructionLanes == 1,
+          "registerBranchRedirect supports instructionLanes == 1 only")
+  val redirectQ = Option.when(p.registerBranchRedirect) {
+    val q = RegInit(0.U.asTypeOf(new BranchTakenIO(p)))
+    q := bru(0).io.taken
+    q
+  }
+  // The debugger's dpc write reaches fetch through the same flush; register it
+  // too (it only happens while halted in debug mode).
+  val debugPcQ = Option.when(p.registerBranchRedirect) {
+    RegNext(csr.io.dm.debug_pc, MakeInvalid(UInt(p.fetchAddrBits.W)))
+  }
+  val branchPending = redirectQ.map(q => bru(0).io.busy || q.valid || debugPcQ.get.valid)
+  val branchTaken = branchPending.getOrElse(bru.map(x => x.io.taken.valid).reduce(_ || _))
+  fetch.io.debug_pc := debugPcQ.getOrElse(csr.io.dm.debug_pc)
 
   // ---------------------------------------------------------------------------
   // Flush logic
@@ -124,7 +143,7 @@ class SCore(p: Parameters) extends Module {
   fetch.io.csr := io.csr.in
 
   for (i <- 0 until p.instructionLanes) {
-    fetch.io.branch(i) := bru(i).io.taken
+    fetch.io.branch(i) := redirectQ.getOrElse(bru(i).io.taken)
   }
 
   fetch.io.linkPort := regfile.io.linkPort
@@ -133,6 +152,16 @@ class SCore(p: Parameters) extends Module {
   // Decode
   // Decode/Dispatch
   dispatch.io.inst <> fetch.io.inst.lanes
+  // With a registered redirect the fetch buffer still shows the wrong-path
+  // instruction until redirectQ flushes it. Hide it: the retirement buffer
+  // verifies control flow against io.inst(0) whenever it is valid, fired or
+  // not, so a visible fall-through instruction after a taken JAL reads as a
+  // control-flow mismatch and traps.
+  branchPending.foreach { pending =>
+    for (i <- 0 until p.instructionLanes) {
+      dispatch.io.inst(i).valid := fetch.io.inst.lanes(i).valid && !pending
+    }
+  }
   dispatch.io.halted := csr.io.halted || csr.io.wfi || csr.io.dm.debug_mode || csr.io.dm.entering_debug_mode
   dispatch.io.mactive          := false.B
   dispatch.io.lsuActive        := lsu.io.active
@@ -140,7 +169,8 @@ class SCore(p: Parameters) extends Module {
   dispatch.io.scoreboard.comb  := regfile.io.scoreboard.comb
   dispatch.io.scoreboard.regd  := regfile.io.scoreboard.regd
   dispatch.io.branchTaken      := branchTaken
-  dispatch.io.interlock        := bru(0).io.interlock.get || lsu.io.flush.valid
+  dispatch.io.interlock        := bru(0).io.interlock.get || lsu.io.flush.valid ||
+    branchPending.getOrElse(false.B)
 
   // Connect fault signaling to FaultManager.
   for (i <- 0 until p.instructionLanes) {
@@ -549,7 +579,7 @@ class SCore(p: Parameters) extends Module {
       csr.io.rvv.get.mtype := 0.U
     }
   }
-  val isBranching            = bru.map(_.io.taken.valid).reduce(_ || _)
+  val isBranching            = branchTaken
   val hasFetchedInstructions = fetch.io.inst.lanes.map(_.valid).reduce(_ || _)
   val floatIdle              = if (p.enableFloat) { fRegfile.get.io.scoreboard === 0.U }
   else { true.B }

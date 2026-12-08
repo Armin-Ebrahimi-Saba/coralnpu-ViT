@@ -97,6 +97,9 @@ class Bru(p: Parameters, first: Boolean) extends Module {
     val rd             = Valid(Flipped(new RegfileWriteDataIO(p)))
     val taken          = new BranchTakenIO(p)
     val actually_taken = Output(Bool())
+    // An op occupies the execute stage this cycle (a register, so it is
+    // independent of the compare).
+    val busy           = Output(Bool())
     val real_target    = Output(UInt(p.programCounterBits.W))
     val pc             = Output(UInt(p.programCounterBits.W))
     val target         = Flipped(new RegfileBranchTargetIO(p))
@@ -228,6 +231,7 @@ class Bru(p: Parameters, first: Boolean) extends Module {
     )
   ))
   io.actually_taken := stateReg.valid && isTaken
+  io.busy           := stateReg.valid
   io.real_target    := Mux(
     stateReg.bits.fwd,
     Mux(

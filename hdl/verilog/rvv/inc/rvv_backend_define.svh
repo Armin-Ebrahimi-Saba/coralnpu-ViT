@@ -266,10 +266,16 @@
   // Upstream uses (`ZVT_LMUL*2) for back-to-back groups.
   `define ZVT_RS_DEPTH        (`ZVT_LMUL)
   
-  // Board build: 8 matrix tile registers (upstream 16). Two int32 (e32) tiles,
-  // mt0 and mt4, or eight e8 tiles. Tile numbers in instructions are taken
-  // modulo NUM_MT: software must use tiles < NUM_MT.
-  `define NUM_MT              8
+  // Matrix tile registers (upstream 16). Tile numbers in instructions are
+  // taken modulo NUM_MT: software must use tiles < NUM_MT.
+  //  - integer-only (the Nexys Video board): 4, i.e. one int32 (e32)
+  //    accumulator tile, mt0, or four e8 tiles. Frees ~10k LUTs for DDR3.
+  //  - with FP: 8, two e32 tiles (mt0, mt4).
+  `ifndef ZVE32F_ON
+    `define NUM_MT            4
+  `else
+    `define NUM_MT            8
+  `endif
   // 16 byte each subtile
   `define SUBTILE_SIZE        16
   `define NUM_BLK             4

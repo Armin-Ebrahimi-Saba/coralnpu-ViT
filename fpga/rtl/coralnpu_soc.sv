@@ -36,6 +36,11 @@ module coralnpu_soc #(
     input spim_miso_i,
     input spim_clk_i,
     input [AddrWidth-1:0] boot_addr_i,  // PC reset value (0x0 for ITCM, 0x10000000 for ROM)
+    // External 32-bit TL-UL host on the crossbar's `autoboot` port, used when
+    // EnableAutoboot = 0 (e.g. the Nexys Video debug system-bus master,
+    // fpga_rvlab/rtl/dbg_sysbus.sv). Defaults to idle for targets that do not use it.
+    input coralnpu_tlul_pkg_32::tl_h2d_t ext_host_tl_i = '0,
+    output coralnpu_tlul_pkg_32::tl_d2h_t ext_host_tl_o,
     output logic spim_flash_sclk_o,
     output logic spim_flash_csb_o,
     output logic spim_flash_mosi_o,
@@ -209,8 +214,9 @@ module coralnpu_soc #(
         .tl_i  (tl_autoboot_d2h)
     );
   end else begin : gen_no_autoboot
-    assign tl_autoboot_h2d = '0;
+    assign tl_autoboot_h2d = ext_host_tl_i;
   end
+  assign ext_host_tl_o = tl_autoboot_d2h;
 
   clk_table #(
       .MainFreqMhz(ClockFrequencyMhz),

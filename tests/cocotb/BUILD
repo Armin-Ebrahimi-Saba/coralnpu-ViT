@@ -226,6 +226,30 @@ template_rule(
             "testcases": CORE_MINI_AXI_SIM_TESTCASES,
             "testcases_vname": "CORE_MINI_AXI_SIM_TESTCASES",
         },
+        # The scalar suite on the FPGA SoC's core configuration (single
+        # lane, no divider, no float, LsuV2): what the board's timing changes
+        # to the scalar pipeline are verified against. Float tests dropped.
+        "vme_int_core_mini_axi_sim_cocotb": {
+            "tests_kwargs": dict(
+                CORE_MINI_AXI_SIM_COMMON_TEST_KWARGS,
+                size = "enormous",
+                default_testcase_size = "medium",
+                hdl_toplevel = "VmeIntCoreMiniAxi",
+            ),
+            "vcs_verilog_sources": ["//hdl/chisel/src/coralnpu:vme_int_core_mini_axi_cc_library_verilog"],
+            "verilator_model": ":vme_int_core_mini_axi_model",
+            "testcases": [
+                t
+                for t in CORE_MINI_AXI_SIM_TESTCASES
+                if (t if type(t) == "string" else t[0]) not in (
+                    "core_mini_axi_float_csr_test",
+                    "core_mini_axi_float_hazard_test",
+                    "core_mini_axi_frm_test",
+                    "core_mini_axi_fcsr_frm_hazard_test",
+                )
+            ],
+            "testcases_vname": "CORE_MINI_AXI_SIM_TESTCASES",
+        },
         "rvv_core_mini_axi_sim_cocotb": {
             "tests_kwargs": dict(
                 CORE_MINI_AXI_SIM_COMMON_TEST_KWARGS,

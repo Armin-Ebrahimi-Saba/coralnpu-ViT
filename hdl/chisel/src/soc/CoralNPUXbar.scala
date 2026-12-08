@@ -282,7 +282,19 @@ class CoralNPUXbar(
 
   // A. Connect Hosts -> Host Sockets
   for ((hostName, hostSocket) <- hostSockets) {
-    hostSocket.io.tl_h <> hostInterfaces(hostName)
+    if (cfg.registerHostPorts) {
+      // TlulSocket1N declares HReqPass/HRspPass but does not implement them,
+      // so the register stage is an explicit FIFO in front of the socket.
+      val portFifo = Module(
+        new bus.TlulFifoSync(commonParams, reqDepth = 2, rspDepth = 2, reqPass = false, rspPass = false)
+      ).suggestName(s"${hostName}_port_fifo")
+      portFifo.io.host <> hostInterfaces(hostName)
+      portFifo.io.spare_req_i := 0.U
+      portFifo.io.spare_rsp_i := 0.U
+      hostSocket.io.tl_h <> portFifo.io.device
+    } else {
+      hostSocket.io.tl_h <> hostInterfaces(hostName)
+    }
   }
 
   // B. Connect Host Sockets -> Device Sockets (or Devices)

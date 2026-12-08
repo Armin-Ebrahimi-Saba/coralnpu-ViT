@@ -31,6 +31,9 @@ module zvt_pe_block (
   flush,
   busy
 );
+  // Tile-index width. {tile[MTW-1:2], x, y} is written MTW'({tile >> 2, x, y})
+  // so it stays legal when NUM_MT = 4 (no bits above the e32 sub-tile pair).
+  localparam int MTW = $clog2(`NUM_MT);
   parameter MULBULKPIPENUM  = 3;
   parameter ADDERPIPENUM    = 3;
   parameter BLKID           = 2'b00;
@@ -241,8 +244,8 @@ module zvt_pe_block (
     if(mulbulkCmdVld) begin
       for(int i=0; i<`TE/4*`COMPRATIO; i++) begin: SubtileRow
         for(int j=0; j<`TE/8; j++) begin: SubtileCol
-          readMtIdx[(`TE/4*i)+(2*j)  ] = {mulbulkCmd.tag.readMtIdx[$clog2(`NUM_MT)-1:2], BLKID[1], 1'b0};
-          readMtIdx[(`TE/4*i)+(2*j+1)] = {mulbulkCmd.tag.readMtIdx[$clog2(`NUM_MT)-1:2], BLKID[1], 1'b1};
+          readMtIdx[(`TE/4*i)+(2*j)  ] = MTW'({mulbulkCmd.tag.readMtIdx >> 2, BLKID[1], 1'b0});
+          readMtIdx[(`TE/4*i)+(2*j+1)] = MTW'({mulbulkCmd.tag.readMtIdx >> 2, BLKID[1], 1'b1});
           readSubIdx[(`TE/4*i)+(2*j)  ] = ($clog2(`NUM_SUBTILE))'((`TE/8)*BLKID[0]+(`TE/4*`COMPRATIO*mulbulkCmd.tag.readMtId+i)*(`TE/4)+j); 
           readSubIdx[(`TE/4*i)+(2*j+1)] = ($clog2(`NUM_SUBTILE))'((`TE/8)*BLKID[0]+(`TE/4*`COMPRATIO*mulbulkCmd.tag.readMtId+i)*(`TE/4)+j);
         end
@@ -363,7 +366,7 @@ module zvt_pe_block (
 
     for(int i=0; i<`TE/2*`COMPRATIO; i++) begin
       for(int j=0; j<`TE/2; j++) begin
-        writeMtIdx[(`TE/4)*(i/2)+(j/2)] = {adderResTag.writeMtIdx[$clog2(`NUM_MT)-1:2], BLKID[1], j[1]};
+        writeMtIdx[(`TE/4)*(i/2)+(j/2)] = MTW'({adderResTag.writeMtIdx >> 2, BLKID[1], j[1]});
         // Stripmine subIdx by writeMtId so multi-cycle (tm > TE/2*COMPRATIO)
         // dispatches land in different subtiles. The original `*+i/2`
         // collapsed to 0 for i<2 (i/2=0), so cnt=1+ would overwrite cnt=0.

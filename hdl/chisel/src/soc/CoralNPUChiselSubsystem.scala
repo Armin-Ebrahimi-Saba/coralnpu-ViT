@@ -211,6 +211,7 @@ class CoralNPUChiselSubsystem(
             core_p.instructionLanes = p.instructionLanes
             core_p.enableDvu = p.enableDvu
             core_p.useLsuV2 = p.useLsuV2
+            core_p.registerBranchRedirect = p.registerBranchRedirect
             core_p.lsuMaxVregs = p.lsuMaxVregs
             core_p.enableAxiInstructionFetch = p.enableAxiInstructionFetch
             core_p.itcmSizeKBytes = itcmSize.kBytes

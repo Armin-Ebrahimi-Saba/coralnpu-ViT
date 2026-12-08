@@ -24,7 +24,7 @@ module ddr3_blk_model #(
 );
 
   import rvlab_ddr_pkg::*;
-  import tlul_pkg::*;
+  import rvl_tlul_pkg::*;
 
   localparam int unsigned IDXW = $clog2(SIZE_BLOCKS);
 

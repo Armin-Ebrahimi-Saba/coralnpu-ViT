@@ -21,28 +21,21 @@ load("//rules:utils.bzl", "template_rule")
 
 package(default_visibility = ["//visibility:public"])
 
-# Main SoC clock. 18 MHz, not the 50 MHz the Nexus target uses.
+# Main SoC clock. 35 MHz, not the 50 MHz the Nexus target uses.
 #
-# The limit is no longer the minstret adder -- that is pipelined now (see
-# Csr.scala). What remains is the serial vsetvl config-state chain in
-# RvvFrontEnd.sv: ~80 logic levels from the frontend's inst_q, and after
-# place/phys_opt/route directives it still closes only at 19.69 MHz
-# (WNS -0.791 ns against a 50 ns period). Closing the rest would mean hoisting
-# vlmax/vill out of that chain, which is vendor RTL and needs its own
-# verification, so the clock gives way instead.
-#
-# 18 rather than 19: clkgen_rvlab's CLKOUT0_DIVIDE_F only takes multiples of
-# 0.125 and clk_table publishes this number to software as an integer MHz, so
-# the frequency has to divide the VCO into an eighth. 19 does not divide any
-# legal VCO; 18 does, at a 900 MHz VCO, which is why the VCO moved with it.
-_CLOCK_FREQUENCY_MHZ = "18"
+# At 50 MHz (with the registered branch redirect) placement estimated
+# WNS -5.7 ns and the first routing pass -6.3 ns. At 36 MHz the routed build
+# missed by 62 ps on 2 endpoints (vector ALU reservation station -> result
+# FF); 35 MHz (28.57 ns) adds 0.79 ns. The MMCM VCO is 875 MHz for it, see
+# the header of rtl/clkgen_rvlab.sv.
+_CLOCK_FREQUENCY_MHZ = "35"
 
-_ISP_CLOCK_FREQUENCY_MHZ = "10"
+_ISP_CLOCK_FREQUENCY_MHZ = "25"
 
-# 90 MHz, not 100: clk_spim and clk_main share one asynchronous clock group in
-# pins_rvlab.xdc, so paths between them are timed synchronously and the ratio
-# has to stay integral. See the header comment in rtl/clkgen_rvlab.sv.
-_SPIM_CLOCK_FREQUENCY_MHZ = "90"
+# Neither clk_spim nor clk_isp has a consumer in this SoC (the SPI masters
+# and the ISP are not in CrossbarConfig), so their ratio to clk_main creates
+# no timed crossings. Both must divide the 875 MHz VCO exactly (875/7, 875/35).
+_SPIM_CLOCK_FREQUENCY_MHZ = "125"
 
 filegroup(
     name = "rtl_files",
@@ -182,12 +175,15 @@ py_test(
     args = [
         "--xdc",
         "$(location pins_rvlab.xdc)",
+        "--xdc",
+        "$(location //fpga_rvlab/rtl:ddr3/rvlab_ddr.xdc)",
         "--sv",
         "$(location //fpga_rvlab/rtl:chip_rvlab.sv)",
     ],
     data = [
         "pins_rvlab.xdc",
         "//fpga_rvlab/rtl:chip_rvlab.sv",
+        "//fpga_rvlab/rtl:ddr3/rvlab_ddr.xdc",
     ],
     main = "//fpga:check_pins.py",
 )
