@@ -1,0 +1,6 @@
+ddr status=0x0000005f
+LOAD blob 17252104 bytes in 55120 ms
+LOAD image 393220 bytes in 1268 ms
+LOAD graph 12872 bytes
+LOAD elf in 704 ms
+STARTED state=0xb0070001 logpos=0x0000004c

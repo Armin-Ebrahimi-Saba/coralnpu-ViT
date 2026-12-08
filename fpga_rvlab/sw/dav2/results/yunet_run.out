@@ -1,0 +1,31 @@
+# puts "DONE=[get_property REGISTER.IR.BIT5_DONE $d]"
+DONE=1
+ddr status=0x0000005f
+LOAD blob 721568 bytes in 2275 ms
+LOAD image 614404 bytes in 1898 ms
+LOAD graph 9404 bytes
+LOAD elf in 677 ms
+STARTED state=0xb0070001 logpos=0x0000004c
+14:59:27 state=0xb0070002
+14:59:57 state=0xb0070002
+15:00:27 state=0xb0070002
+15:00:57 state=0xb0070002
+15:01:27 state=0xb0070002
+15:01:57 state=0xb0070002
+15:02:28 state=0xb0070002
+15:02:58 state=0xb0070002
+15:03:28 state=0xb0070002
+15:03:58 state=0xb0070002
+15:04:28 state=0xb0070002
+15:04:59 state=0xb0070002
+15:05:29 state=0xb0070002
+15:05:59 state=0xb0070002
+15:06:30 state=0xb0070002
+15:07:00 state=0xb0070002
+15:07:30 state=0xb0070002
+15:08:01 state=0xb0070002
+15:08:31 state=0xb0070002
+15:09:01 state=0xb0070002
+15:09:32 state=0xd0dec0de
+RESULT dumped 16802 words to /home/armin/Public/coralnpu/fpga_rvlab/sw/dav2/results/yunet/result.hex
+result read: 9.987342358 s

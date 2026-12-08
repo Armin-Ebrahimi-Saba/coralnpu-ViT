@@ -1,0 +1,6 @@
+# Build outputs (./build.sh [out_dir]) and Vivado hardware-manager scratch.
+out*/
+.Xil/
+# Bitstreams: rebuild with //fpga_rvlab:build_chip_rvlab_bitstream; the
+# timing/utilization/power reports next to them are kept.
+*.bit

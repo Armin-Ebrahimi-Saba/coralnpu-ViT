@@ -1,0 +1,83 @@
+STATUS 0xd0dec0de 0x57002327 0x00000000 0x00000000 0x00000000 0x00000000 0x00003c06 0x00000e9e 0x00000004 0x00008340 0x572190b9
+LOGPOS 0x00000e9e
+LOG_BEGIN
+
+DAv2 engine on CoralNPU, 35 MHz
+vme selftest N=13 K=50 M=11: ok (0 bad)
+vme selftest N=82 K=384 M=24: ok (0 bad)
+vme selftest N=9 K=64 M=70: ok (0 bad)
+vme selftest N=25 K=3456 M=9: ok (0 bad)
+vme selftest N=17 K=31 M=5: ok (0 bad)
+vme selftest16 N=82 K=64 M=82 wsh=0: ok (0 bad)
+vme selftest16 N=82 K=84 M=64 wsh=0: ok (0 bad)
+vme selftest16 N=19 K=64 M=13 wsh=3: ok (0 bad)
+graph: 84 operations, input 320 x 320, 33600 outputs
+
+== frame 1 (packs weights)
+  [graph] t=0 ms
+  [done] t=164361 ms
+profile: 5752693 kcycles per frame
+  gemm (accelerator)           0 kcycles    0.0 %
+  gemm (cpu)             4542831 kcycles   78.9 %
+  requantise              878633 kcycles   15.2 %
+  attention                    0 kcycles    0.0 %
+  layernorm                    0 kcycles    0.0 %
+  gelu                         0 kcycles    0.0 %
+  add/relu                 82878 kcycles    1.4 %
+  im2col                   61147 kcycles    1.0 %
+  interpolate                  0 kcycles    0.0 %
+  other                   187202 kcycles    3.2 %
+detail:
+  ln stats                     0 kcycles
+  ln gamma/beta                0 kcycles
+  ln requant                   0 kcycles
+  rq range                233119 kcycles
+  rq params                  398 kcycles
+  att prep q,k                 0 kcycles
+  att prep v                   0 kcycles
+  att softmax                  0 kcycles
+  att normalise                0 kcycles
+  att wait                     0 kcycles
+  gelu table                   0 kcycles
+gemm/conv: 53 calls, 0 result RAM, 0 dpar, 0 requant on the block, 3945 k values through DDR3; kcycles: product and range 233753, requant 0
+graph operations (code: count, kcycles): 1: 33, 1042536; 8: 2, 12734; 11: 4, 95005; 12: 6, 12511; 13: 20, 4538184; 15: 11, 38440; 20: 8, 12282;
+frame 1 (packs weights): 5756784 kcycles = 164.479 s, div traps 7438
+vme gemm: 33 calls, 0.073 GMAC; kcycles: matmul 40501, act pack 65460, weight copy 716, output 343317, weight pack 2026; 26 panels 52 KB
+vme gemm16: 0.000 GMAC, 0 kcycles
+
+== frame 2 (inference only)
+  [graph] t=0 ms
+  [done] t=164299 ms
+profile: 5750502 kcycles per frame
+  gemm (accelerator)           0 kcycles    0.0 %
+  gemm (cpu)             4540655 kcycles   78.9 %
+  requantise              878633 kcycles   15.2 %
+  attention                    0 kcycles    0.0 %
+  layernorm                    0 kcycles    0.0 %
+  gelu                         0 kcycles    0.0 %
+  add/relu                 82878 kcycles    1.4 %
+  im2col                   61147 kcycles    1.0 %
+  interpolate                  0 kcycles    0.0 %
+  other                   187188 kcycles    3.2 %
+detail:
+  ln stats                     0 kcycles
+  ln gamma/beta                0 kcycles
+  ln requant                   0 kcycles
+  rq range                233119 kcycles
+  rq params                  398 kcycles
+  att prep q,k                 0 kcycles
+  att prep v                   0 kcycles
+  att softmax                  0 kcycles
+  att normalise                0 kcycles
+  att wait                     0 kcycles
+  gelu table                   0 kcycles
+gemm/conv: 53 calls, 0 result RAM, 0 dpar, 0 requant on the block, 3945 k values through DDR3; kcycles: product and range 233752, requant 0
+graph operations (code: count, kcycles): 1: 33, 1040450; 8: 2, 12734; 11: 4, 95005; 12: 6, 12511; 13: 20, 4538091; 15: 11, 38430; 20: 8, 12281;
+frame 2 (inference only): 5754594 kcycles = 164.416 s, div traps 7438
+vme gemm: 33 calls, 0.073 GMAC; kcycles: matmul 40501, act pack 65459, weight copy 716, output 343317, weight pack 73; 26 panels 52 KB
+vme gemm16: 0.000 GMAC, 0 kcycles
+arena peak 5804 KB
+DAV2_RESULT_Q 33600 0x81f10000
+DAV2_RESULT_END
+
+LOG_END

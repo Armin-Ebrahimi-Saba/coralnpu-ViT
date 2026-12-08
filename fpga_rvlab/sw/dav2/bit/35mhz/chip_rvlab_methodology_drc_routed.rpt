@@ -1,0 +1,772 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2022.2 (lin64) Build 3671981 Fri Oct 14 04:59:54 MDT 2022
+| Date         : Tue Dec  8 00:43:19 2026
+| Host         : armin-legion running 64-bit Ubuntu 26.04.1 LTS
+| Command      : report_methodology -file chip_rvlab_methodology_drc_routed.rpt -pb chip_rvlab_methodology_drc_routed.pb -rpx chip_rvlab_methodology_drc_routed.rpx
+| Design       : chip_rvlab
+| Device       : xc7a200tsbg484-1
+| Speed File   : -1
+| Design State : Fully Routed
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Report Methodology
+
+Table of Contents
+-----------------
+1. REPORT SUMMARY
+2. REPORT DETAILS
+
+1. REPORT SUMMARY
+-----------------
+            Netlist: netlist
+          Floorplan: design_1
+      Design limits: <entire design considered>
+             Max violations: <unlimited>
+             Violations found: 122
++-----------+----------+-------------------------------------------------------------------------------------------------------+------------+
+| Rule      | Severity | Description                                                                                           | Violations |
++-----------+----------+-------------------------------------------------------------------------------------------------------+------------+
+| LUTAR-1   | Warning  | LUT drives async reset alert                                                                          | 6          |
+| SYNTH-5   | Warning  | Mapped onto distributed RAM because of timing constraints                                             | 4          |
+| SYNTH-10  | Warning  | Wide multiplier                                                                                       | 4          |
+| SYNTH-16  | Warning  | Address collision                                                                                     | 74         |
+| TIMING-9  | Warning  | Unknown CDC Logic                                                                                     | 1          |
+| TIMING-10 | Warning  | Missing property on synchronizer                                                                      | 1          |
+| TIMING-18 | Warning  | Missing input or output delay                                                                         | 26         |
+| TIMING-47 | Warning  | False path, asynchronous clock group or max delay datapath only constraint between synchronous clocks | 2          |
+| RTGT-1    | Advisory | RAM retargeting possibility                                                                           | 4          |
++-----------+----------+-------------------------------------------------------------------------------------------------------+------------+
+
+2. REPORT DETAILS
+-----------------
+LUTAR-1#1 Warning
+LUT drives async reset alert  
+LUT cell i_clkgen/combined_rst_n_r1_i_1, with 2 or more inputs, drives asynchronous preset/clear pin(s) i_coralnpu_soc/i_chisel_subsystem/combined_rst_n_r1_reg/CLR
+i_coralnpu_soc/i_chisel_subsystem/combined_rst_n_reg/CLR. The LUT may glitch and trigger an unexpected reset, even if it is a properly timed path.
+Related violations: <none>
+
+LUTAR-1#2 Warning
+LUT drives async reset alert  
+LUT cell i_clkgen/d_valid_reg[255]_i_2, with 2 or more inputs, drives asynchronous preset/clear pin(s) i_ddr_ctrl_tieoff/aw_id_q_reg[2]/CLR, i_ddr_ctrl_tieoff/aw_id_q_reg[3]/CLR,
+i_ddr_ctrl_tieoff/aw_id_q_reg[4]/CLR, i_ddr_ctrl_tieoff/aw_id_q_reg[5]/CLR,
+i_ddr_ctrl_tieoff/rd_beats_q_reg[0]/CLR,
+i_ddr_ctrl_tieoff/rd_beats_q_reg[1]/CLR,
+i_ddr_ctrl_tieoff/rd_beats_q_reg[2]/CLR,
+i_ddr_ctrl_tieoff/rd_beats_q_reg[3]/CLR,
+i_ddr_ctrl_tieoff/rd_beats_q_reg[4]/CLR,
+i_ddr_ctrl_tieoff/rd_beats_q_reg[5]/CLR,
+i_ddr_ctrl_tieoff/rd_beats_q_reg[6]/CLR,
+i_ddr_ctrl_tieoff/rd_beats_q_reg[7]/CLR,
+i_ddr_ctrl_tieoff/rd_state_q_reg/CLR,
+i_jtag/i_dmi_cdc/u_combined_rstn_sync/u_sync_1/q_o_reg[0]/CLR,
+i_jtag/i_dmi_cdc/u_combined_rstn_sync/u_sync_2/q_o_reg[0]/CLR
+ (the first 15 of 3461 listed). The LUT may glitch and trigger an unexpected reset, even if it is a properly timed path.
+Related violations: <none>
+
+LUTAR-1#3 Warning
+LUT drives async reset alert  
+LUT cell i_clkgen/entry_states[0][1]_i_3, with 2 or more inputs, drives asynchronous preset/clear pin(s) tlul_ddr_i/watch_i/stall_q_reg[10]/CLR,
+tlul_ddr_i/watch_i/stall_q_reg[11]/CLR,
+tlul_ddr_i/watch_i/stall_q_reg[12]/CLR,
+tlul_ddr_i/watch_i/stall_q_reg[13]/CLR,
+tlul_ddr_i/watch_i/stall_q_reg[14]/CLR,
+tlul_ddr_i/watch_i/stall_q_reg[15]/CLR,
+tlul_ddr_i/watch_i/stall_q_reg[1]/CLR,
+tlul_ddr_i/watch_i/stall_q_reg[2]/CLR,
+tlul_ddr_i/watch_i/stall_q_reg[3]/CLR,
+tlul_ddr_i/watch_i/stall_q_reg[4]/CLR,
+tlul_ddr_i/watch_i/stall_q_reg[5]/CLR,
+tlul_ddr_i/watch_i/stall_q_reg[6]/CLR,
+tlul_ddr_i/watch_i/stall_q_reg[7]/CLR,
+tlul_ddr_i/watch_i/stall_q_reg[8]/CLR,
+tlul_ddr_i/watch_i/stall_q_reg[9]/CLR (the first 15 of 938 listed). The LUT may glitch and trigger an unexpected reset, even if it is a properly timed path.
+Related violations: <none>
+
+LUTAR-1#4 Warning
+LUT drives async reset alert  
+LUT cell i_clkgen/sync_2_i_1, with 2 or more inputs, drives asynchronous preset/clear pin(s) i_coralnpu_soc/i_chisel_subsystem/spi2tlul/v2/q_rd_data_cdc/sink/sink_valid_1/io_out_source_valid_0/output_chain/sync_0_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/spi2tlul/v2/q_rd_data_cdc/sink/sink_valid_1/io_out_source_valid_0/output_chain/sync_1_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/spi2tlul/v2/q_rd_data_cdc/sink/sink_valid_1/io_out_source_valid_0/output_chain/sync_2_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/spi2tlul/v2/q_rd_data_cdc/sink/source_extend/io_out_source_valid_0/output_chain/sync_0_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/spi2tlul/v2/q_rd_data_cdc/sink/source_extend/io_out_source_valid_0/output_chain/sync_1_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/spi2tlul/v2/q_rd_data_cdc/sink/source_extend/io_out_source_valid_0/output_chain/sync_2_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/spi2tlul/v2/q_rd_data_cdc/source/sink_extend/io_out_source_valid_0/output_chain/sync_0_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/spi2tlul/v2/q_rd_data_cdc/source/sink_extend/io_out_source_valid_0/output_chain/sync_1_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/spi2tlul/v2/q_rd_data_cdc/source/sink_extend/io_out_source_valid_0/output_chain/sync_2_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/spi2tlul/v2/q_rd_data_cdc/source/source_valid_0/io_out_source_valid_0/output_chain/sync_0_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/spi2tlul/v2/q_rd_data_cdc/source/source_valid_0/io_out_source_valid_0/output_chain/sync_1_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/spi2tlul/v2/q_rd_data_cdc/source/source_valid_0/io_out_source_valid_0/output_chain/sync_2_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/spi2tlul/v2/q_rd_data_cdc/source/source_valid_1/io_out_source_valid_0/output_chain/sync_0_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/spi2tlul/v2/q_rd_data_cdc/source/source_valid_1/io_out_source_valid_0/output_chain/sync_1_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/spi2tlul/v2/q_rd_data_cdc/source/source_valid_1/io_out_source_valid_0/output_chain/sync_2_reg/CLR
+ (the first 15 of 18 listed). The LUT may glitch and trigger an unexpected reset, even if it is a properly timed path.
+Related violations: <none>
+
+LUTAR-1#5 Warning
+LUT drives async reset alert  
+LUT cell i_clkgen/sync_2_i_1__0, with 2 or more inputs, drives asynchronous preset/clear pin(s) i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/req_queue/source/source_valid_0/io_out_source_valid_0/output_chain/sync_0_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/req_queue/source/source_valid_0/io_out_source_valid_0/output_chain/sync_1_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/req_queue/source/source_valid_0/io_out_source_valid_0/output_chain/sync_2_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/req_queue/source/source_valid_1/io_out_source_valid_0/output_chain/sync_0_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/req_queue/source/source_valid_1/io_out_source_valid_0/output_chain/sync_1_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/req_queue/source/source_valid_1/io_out_source_valid_0/output_chain/sync_2_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/rsp_queue/sink/source_extend/io_out_source_valid_0/output_chain/sync_0_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/rsp_queue/sink/source_extend/io_out_source_valid_0/output_chain/sync_1_reg/CLR
+i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/rsp_queue/sink/source_extend/io_out_source_valid_0/output_chain/sync_2_reg/CLR. The LUT may glitch and trigger an unexpected reset, even if it is a properly timed path.
+Related violations: <none>
+
+LUTAR-1#6 Warning
+LUT drives async reset alert  
+LUT cell i_clkgen/sync_2_i_1__1, with 2 or more inputs, drives asynchronous preset/clear pin(s) i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/req_queue/sink/source_extend/io_out_source_valid_0/output_chain/sync_0_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/req_queue/sink/source_extend/io_out_source_valid_0/output_chain/sync_1_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/req_queue/sink/source_extend/io_out_source_valid_0/output_chain/sync_2_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/rsp_queue/source/source_valid_0/io_out_source_valid_0/output_chain/sync_0_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/rsp_queue/source/source_valid_0/io_out_source_valid_0/output_chain/sync_1_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/rsp_queue/source/source_valid_0/io_out_source_valid_0/output_chain/sync_2_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/rsp_queue/source/source_valid_1/io_out_source_valid_0/output_chain/sync_0_reg/CLR,
+i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/rsp_queue/source/source_valid_1/io_out_source_valid_0/output_chain/sync_1_reg/CLR
+i_coralnpu_soc/i_chisel_subsystem/xbar/deviceInterfaces_ddr_ctrl_fifo/rsp_queue/source/source_valid_1/io_out_source_valid_0/output_chain/sync_2_reg/CLR. The LUT may glitch and trigger an unexpected reset, even if it is a properly timed path.
+Related violations: <none>
+
+SYNTH-5#1 Warning
+Mapped onto distributed RAM because of timing constraints  
+The instance tlul_ddr_i/ddr_llc_i/cache_i/dirty_mem_reg_0_127_0_0 is implemented as distributed LUT RAM for the following reason: The timing constraints suggest that the chosen mapping will yield a better timing.
+Related violations: <none>
+
+SYNTH-5#2 Warning
+Mapped onto distributed RAM because of timing constraints  
+The instance tlul_ddr_i/ddr_llc_i/cache_i/dirty_mem_reg_128_255_0_0 is implemented as distributed LUT RAM for the following reason: The timing constraints suggest that the chosen mapping will yield a better timing.
+Related violations: <none>
+
+SYNTH-5#3 Warning
+Mapped onto distributed RAM because of timing constraints  
+The instance tlul_ddr_i/ddr_llc_i/cache_i/dirty_mem_reg_256_383_0_0 is implemented as distributed LUT RAM for the following reason: The timing constraints suggest that the chosen mapping will yield a better timing.
+Related violations: <none>
+
+SYNTH-5#4 Warning
+Mapped onto distributed RAM because of timing constraints  
+The instance tlul_ddr_i/ddr_llc_i/cache_i/dirty_mem_reg_384_511_0_0 is implemented as distributed LUT RAM for the following reason: The timing constraints suggest that the chosen mapping will yield a better timing.
+Related violations: <none>
+
+SYNTH-10#1 Warning
+Wide multiplier  
+Detected multiplier at i_coralnpu_soc/i_chisel_subsystem/rvv_core/coreAxi/core/score/mlu/io_enq_bits_prod0 of size 16x18, it is decomposed from a wide multipler into 4 DSP blocks.
+Related violations: <none>
+
+SYNTH-10#2 Warning
+Wide multiplier  
+Detected multiplier at i_coralnpu_soc/i_chisel_subsystem/rvv_core/coreAxi/core/score/mlu/io_enq_bits_prod0__0 of size 16x16, it is decomposed from a wide multipler into 4 DSP blocks.
+Related violations: <none>
+
+SYNTH-10#3 Warning
+Wide multiplier  
+Detected multiplier at i_coralnpu_soc/i_chisel_subsystem/rvv_core/coreAxi/core/score/mlu/io_enq_bits_prod0__1 of size 18x18, it is decomposed from a wide multipler into 4 DSP blocks.
+Related violations: <none>
+
+SYNTH-10#4 Warning
+Wide multiplier  
+Detected multiplier at i_coralnpu_soc/i_chisel_subsystem/rvv_core/coreAxi/core/score/mlu/io_enq_bits_prod0__2 of size 18x16, it is decomposed from a wide multipler into 4 DSP blocks.
+Related violations: <none>
+
+SYNTH-16#1 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/rvv_core/coreAxi/dtcm/sram/sramModules_0/mem_reg_0 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#2 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/rvv_core/coreAxi/dtcm/sram/sramModules_0/mem_reg_1 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#3 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/rvv_core/coreAxi/dtcm/sram/sramModules_0/mem_reg_2 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#4 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/rvv_core/coreAxi/dtcm/sram/sramModules_0/mem_reg_3 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#5 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/rvv_core/coreAxi/dtcm/sram/sramModules_0/mem_reg_4 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#6 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/rvv_core/coreAxi/dtcm/sram/sramModules_0/mem_reg_5 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#7 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/rvv_core/coreAxi/dtcm/sram/sramModules_0/mem_reg_6 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#8 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/rvv_core/coreAxi/dtcm/sram/sramModules_0/mem_reg_7 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#9 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/rvv_core/coreAxi/itcm/sram/sramModules_0/mem_reg_0 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#10 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/rvv_core/coreAxi/itcm/sram/sramModules_0/mem_reg_1 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#11 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_0/mem_reg_0 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#12 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_0/mem_reg_1 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#13 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_0/mem_reg_2 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#14 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_0/mem_reg_3 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#15 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_0/mem_reg_4 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#16 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_0/mem_reg_5 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#17 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_0/mem_reg_6 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#18 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_0/mem_reg_7 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#19 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_1/mem_reg_0 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#20 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_1/mem_reg_1 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#21 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_1/mem_reg_2 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#22 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_1/mem_reg_3 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#23 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_1/mem_reg_4 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#24 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_1/mem_reg_5 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#25 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_1/mem_reg_6 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#26 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_1/mem_reg_7 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#27 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_2/mem_reg_0 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#28 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_2/mem_reg_1 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#29 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_2/mem_reg_2 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#30 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_2/mem_reg_3 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#31 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_2/mem_reg_4 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#32 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_2/mem_reg_5 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#33 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_2/mem_reg_6 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#34 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_2/mem_reg_7 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#35 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_3/mem_reg_0 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#36 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_3/mem_reg_1 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#37 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_3/mem_reg_2 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#38 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_3/mem_reg_3 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#39 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_3/mem_reg_4 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#40 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_3/mem_reg_5 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#41 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_3/mem_reg_6 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#42 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_3/mem_reg_7 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#43 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_4/mem_reg_0 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#44 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_4/mem_reg_1 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#45 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_4/mem_reg_2 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#46 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_4/mem_reg_3 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#47 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_4/mem_reg_4 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#48 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_4/mem_reg_5 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#49 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_4/mem_reg_6 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#50 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_4/mem_reg_7 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#51 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_5/mem_reg_0 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#52 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_5/mem_reg_1 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#53 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_5/mem_reg_2 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#54 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_5/mem_reg_3 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#55 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_5/mem_reg_4 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#56 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_5/mem_reg_5 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#57 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_5/mem_reg_6 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#58 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_5/mem_reg_7 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#59 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_6/mem_reg_0 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#60 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_6/mem_reg_1 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#61 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_6/mem_reg_2 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#62 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_6/mem_reg_3 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#63 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_6/mem_reg_4 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#64 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_6/mem_reg_5 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#65 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_6/mem_reg_6 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#66 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_6/mem_reg_7 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#67 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_7/mem_reg_0 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#68 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_7/mem_reg_1 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#69 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_7/mem_reg_2 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#70 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_7/mem_reg_3 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#71 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_7/mem_reg_4 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#72 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_7/mem_reg_5 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#73 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_7/mem_reg_6 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+SYNTH-16#74 Warning
+Address collision  
+Block RAM i_coralnpu_soc/i_chisel_subsystem/sram/sram/sramModules_7/mem_reg_7 may get memory collision error if read and write address collide. Use of address collision resolution circuitry is recommended.
+Related violations: <none>
+
+TIMING-9#1 Warning
+Unknown CDC Logic  
+One or more asynchronous Clock Domain Crossing has been detected between 2 clock domains through a set_false_path or a set_clock_groups or set_max_delay -datapath_only constraint but no double-registers logic synchronizer has been found on the side of the capture clock. It is recommended to run report_cdc for a complete and detailed CDC coverage. Please consider using XPM_CDC to avoid Critical severities
+Related violations: <none>
+
+TIMING-10#1 Warning
+Missing property on synchronizer  
+One or more logic synchronizer has been detected between 2 clock domains but the synchronizer does not have the property ASYNC_REG defined on one or both registers. It is recommended to run report_cdc for a complete and detailed CDC coverage
+Related violations: <none>
+
+TIMING-18#1 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dq[0] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#2 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dq[10] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#3 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dq[11] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#4 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dq[12] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#5 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dq[13] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#6 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dq[14] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#7 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dq[15] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#8 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dq[1] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#9 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dq[2] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#10 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dq[3] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#11 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dq[4] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#12 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dq[5] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#13 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dq[6] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#14 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dq[7] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#15 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dq[8] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#16 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dq[9] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#17 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dqs_n[0] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#18 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dqs_n[1] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#19 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dqs_p[0] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#20 Warning
+Missing input or output delay  
+An input delay is missing on ddr3_dqs_p[1] relative to clock(s) sys_clk_pin
+Related violations: <none>
+
+TIMING-18#21 Warning
+Missing input or output delay  
+An input delay is missing on spi_csb_i relative to clock(s) spi_clk_i
+Related violations: <none>
+
+TIMING-18#22 Warning
+Missing input or output delay  
+An input delay is missing on spi_mosi_i relative to clock(s) spi_clk_i
+Related violations: <none>
+
+TIMING-18#23 Warning
+Missing input or output delay  
+An input delay is missing on td_i relative to clock(s) jtag_tck_i
+Related violations: <none>
+
+TIMING-18#24 Warning
+Missing input or output delay  
+An input delay is missing on tms_i relative to clock(s) jtag_tck_i
+Related violations: <none>
+
+TIMING-18#25 Warning
+Missing input or output delay  
+An output delay is missing on spi_miso_o relative to clock(s) spi_clk_i
+Related violations: <none>
+
+TIMING-18#26 Warning
+Missing input or output delay  
+An output delay is missing on td_o relative to clock(s) jtag_tck_i
+Related violations: <none>
+
+TIMING-47#1 Warning
+False path, asynchronous clock group or max delay datapath only constraint between synchronous clocks  
+A Clock Group timing constraint is set between synchronous clocks clk_main and ddr_ctrl (see constraint position 14 in the Timing Constraint window in Vivado IDE). Masking entire synchronous clock domains via  set_false_path, set_clock_groups or set_max_delay -datapath_only may result in failure in hardware.
+Related violations: <none>
+
+TIMING-47#2 Warning
+False path, asynchronous clock group or max delay datapath only constraint between synchronous clocks  
+A Clock Group timing constraint is set between synchronous clocks ddr_ctrl and clk_main (see constraint position 14 in the Timing Constraint window in Vivado IDE). Masking entire synchronous clock domains via  set_false_path, set_clock_groups or set_max_delay -datapath_only may result in failure in hardware.
+Related violations: <none>
+
+RTGT-1#1 Advisory
+RAM retargeting possibility  
+Identified 30 RAM32X1D primitives that could be retargeted to RAM32M. Retargeting will save approximately 10 memory LUTs and improve routability. These can usually be achieved using synthesis inference or XPMs. The memories are tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_128_128,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_129_129,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_130_130,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_131_131,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_132_132,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_133_133,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_134_134,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_135_135,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_136_136,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_137_137,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_138_138,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_139_139,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_140_140,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_141_141,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_142_142
+ (the first 15 of 30 listed)
+Related violations: <none>
+
+RTGT-1#2 Advisory
+RAM retargeting possibility  
+Identified 48 RAM32X1D primitives that could be retargeted to RAM32M. Retargeting will save approximately 16 memory LUTs and improve routability. These can usually be achieved using synthesis inference or XPMs. The memories are tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_100_100,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_101_101,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_102_102,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_103_103,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_104_104,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_105_105,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_106_106,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_107_107,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_108_108,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_109_109,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_110_110,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_111_111,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_112_112,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_113_113,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_114_114
+ (the first 15 of 48 listed)
+Related violations: <none>
+
+RTGT-1#3 Advisory
+RAM retargeting possibility  
+Identified 66 RAM32X1D primitives that could be retargeted to RAM32M. Retargeting will save approximately 22 memory LUTs and improve routability. These can usually be achieved using synthesis inference or XPMs. The memories are tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_0_0,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_10_10,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_11_11,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_12_12,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_13_13,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_14_14,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_15_15,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_16_16,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_17_17,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_18_18,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_19_19,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_1_1,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_20_20,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_21_21,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_22_22
+ (the first 15 of 66 listed)
+Related violations: <none>
+
+RTGT-1#4 Advisory
+RAM retargeting possibility  
+Identified 84 RAM32X1D primitives that could be retargeted to RAM32M. Retargeting will save approximately 28 memory LUTs and improve routability. These can usually be achieved using synthesis inference or XPMs. The memories are tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_165_165,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_166_166,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_169_169,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_170_170,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_171_171,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_172_172,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_173_173,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_174_174,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_175_175,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_176_176,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_177_177,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_178_178,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_179_179,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_180_180,
+tlul_ddr_i/blkmgr_i/reqbuf_data_mem_reg_0_15_181_181
+ (the first 15 of 84 listed)
+Related violations: <none>
+
+

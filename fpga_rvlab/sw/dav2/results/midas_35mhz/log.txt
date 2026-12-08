@@ -1,0 +1,51 @@
+STATUS 0xd0dec0de 0xf3ecf290 0x00000000 0x00000000 0x00000000 0x00000000 0x00000980 0x0000080c 0x00000002 0x00010000 0x00000000
+LOGPOS 0x0000080c
+LOG_BEGIN
+
+DAv2 engine on CoralNPU, 35 MHz
+vme selftest N=13 K=50 M=11: ok (0 bad)
+vme selftest N=82 K=384 M=24: ok (0 bad)
+vme selftest N=9 K=64 M=70: ok (0 bad)
+vme selftest N=25 K=3456 M=9: ok (0 bad)
+vme selftest N=17 K=31 M=5: ok (0 bad)
+vme selftest16 N=82 K=64 M=82 wsh=0: ok (0 bad)
+vme selftest16 N=82 K=84 M=64 wsh=0: ok (0 bad)
+vme selftest16 N=19 K=64 M=13 wsh=3: ok (0 bad)
+graph: 111 operations, input 256 x 256, 65536 outputs
+
+== frame 1
+  [graph] t=0 ms
+  [done] t=853095 ms
+profile: 29858377 kcycles per frame
+  gemm (accelerator)           0 kcycles    0.0 %
+  gemm (cpu)            21563745 kcycles   72.2 %
+  requantise             4967428 kcycles   16.6 %
+  attention                    0 kcycles    0.0 %
+  layernorm                    0 kcycles    0.0 %
+  gelu                         0 kcycles    0.0 %
+  add/relu                836267 kcycles    2.8 %
+  im2col                 1358955 kcycles    4.5 %
+  interpolate             238193 kcycles    0.7 %
+  other                   893787 kcycles    2.9 %
+detail:
+  ln stats                     0 kcycles
+  ln gamma/beta                0 kcycles
+  ln requant                   0 kcycles
+  rq range               1251301 kcycles
+  rq params                10796 kcycles
+  att prep q,k                 0 kcycles
+  att prep v                   0 kcycles
+  att softmax                  0 kcycles
+  att normalise                0 kcycles
+  att wait                     0 kcycles
+  gelu table                   0 kcycles
+gemm/conv: 106 calls, 0 result RAM, 0 dpar, 0 requant on the block, 22507 k values through DDR3; kcycles: product and range 1252650, requant 0
+graph operations (code: count, kcycles): 1: 82, 12985394; 9: 5, 240643; 13: 24, 16630534;
+frame 1: 29862195 kcycles = 853.205 s, div traps 2060
+vme gemm: 82 calls, 4.526 GMAC; kcycles: matmul 1542022, act pack 1186667, weight copy 585908, output 2744689, weight pack 629509; 98 panels 15951 KB
+vme gemm16: 0.000 GMAC, 0 kcycles
+arena peak 53254 KB
+DAV2_RESULT_Q 65536 0x81f10000
+DAV2_RESULT_END
+
+LOG_END

@@ -1,0 +1,109 @@
+STATUS 0xd0dec0de 0x2ab2795f 0x00000000 0x00000000 0x00000000 0x00000000 0x0000177e 0x00001006 0x00000022 0x00003e04 0x6277e616
+LOGPOS 0x00001006
+LOG_BEGIN
+
+DAv2 engine on CoralNPU, 35 MHz
+vme selftest N=13 K=50 M=11: ok (0 bad)
+vme selftest N=82 K=384 M=24: ok (0 bad)
+vme selftest N=9 K=64 M=70: ok (0 bad)
+vme selftest N=25 K=3456 M=9: ok (0 bad)
+vme selftest N=17 K=31 M=5: ok (0 bad)
+vme selftest16 N=82 K=64 M=82 wsh=0: ok (0 bad)
+vme selftest16 N=82 K=84 M=64 wsh=0: ok (0 bad)
+vme selftest16 N=19 K=64 M=13 wsh=3: ok (0 bad)
+graph: none, the fixed DAv2 engine runs
+
+== frame 1 (packs weights)
+  [patch embedding] t=0 ms
+  [block 1/12] t=1984 ms
+  [block 2/12] t=11565 ms
+  [block 3/12] t=21143 ms
+  [block 4/12] t=30755 ms
+  [block 5/12] t=40372 ms
+  [block 6/12] t=49950 ms
+  [block 7/12] t=59563 ms
+  [block 8/12] t=69177 ms
+  [block 9/12] t=78754 ms
+  [block 10/12] t=88369 ms
+  [block 11/12] t=97982 ms
+  [block 12/12] t=107560 ms
+  [dpt head: projections] t=117211 ms
+  [dpt head: fusion] t=126523 ms
+  [dpt head: output convolutions] t=147715 ms
+  [done] t=169825 ms
+profile: 5943934 kcycles per frame
+  gemm (accelerator)           0 kcycles    0.0 %
+  gemm (cpu)             3353359 kcycles   56.4 %
+  requantise             1147104 kcycles   19.2 %
+  attention               437708 kcycles    7.3 %
+  layernorm               315193 kcycles    5.3 %
+  gelu                     80922 kcycles    1.3 %
+  add/relu                135330 kcycles    2.2 %
+  im2col                  343377 kcycles    5.7 %
+  interpolate              51558 kcycles    0.8 %
+  other                    79379 kcycles    1.3 %
+detail:
+  ln stats                 32525 kcycles
+  ln gamma/beta           137019 kcycles
+  ln requant              140349 kcycles
+  rq range                322240 kcycles
+  rq params                11333 kcycles
+  att prep q,k             27213 kcycles
+  att prep v               15098 kcycles
+  att softmax             224254 kcycles
+  att normalise            28821 kcycles
+  att wait                142010 kcycles
+  gelu table                8285 kcycles
+frame 1 (packs weights): 5946992 kcycles = 169.914 s, div traps 2740
+vme gemm: 225 calls, 2.418 GMAC; kcycles: matmul 843463, act pack 325832, weight copy 305104, output 901821, weight pack 939849; 97 panels 23525 KB
+vme gemm16: 0.062 GMAC, 293290 kcycles
+
+== frame 2 (inference only)
+  [patch embedding] t=0 ms
+  [block 1/12] t=1982 ms
+  [block 2/12] t=9581 ms
+  [block 3/12] t=17179 ms
+  [block 4/12] t=24810 ms
+  [block 5/12] t=32446 ms
+  [block 6/12] t=40043 ms
+  [block 7/12] t=47675 ms
+  [block 8/12] t=55307 ms
+  [block 9/12] t=62904 ms
+  [block 10/12] t=70537 ms
+  [block 11/12] t=78170 ms
+  [block 12/12] t=85767 ms
+  [dpt head: projections] t=93437 ms
+  [dpt head: fusion] t=100417 ms
+  [dpt head: output convolutions] t=121013 ms
+  [done] t=143092 ms
+profile: 5008249 kcycles per frame
+  gemm (accelerator)           0 kcycles    0.0 %
+  gemm (cpu)             2418036 kcycles   48.2 %
+  requantise             1147108 kcycles   22.9 %
+  attention               437682 kcycles    8.7 %
+  layernorm               315193 kcycles    6.2 %
+  gelu                     80922 kcycles    1.6 %
+  add/relu                135322 kcycles    2.7 %
+  im2col                  343359 kcycles    6.8 %
+  interpolate              51556 kcycles    1.0 %
+  other                    79068 kcycles    1.5 %
+detail:
+  ln stats                 32524 kcycles
+  ln gamma/beta           137019 kcycles
+  ln requant              140350 kcycles
+  rq range                322241 kcycles
+  rq params                11333 kcycles
+  att prep q,k             27213 kcycles
+  att prep v               15098 kcycles
+  att softmax             224254 kcycles
+  att normalise            28821 kcycles
+  att wait                142010 kcycles
+  gelu table                8285 kcycles
+frame 2 (inference only): 5011306 kcycles = 143.180 s, div traps 2734
+vme gemm: 225 calls, 2.418 GMAC; kcycles: matmul 843463, act pack 325819, weight copy 305103, output 901779, weight pack 11684; 97 panels 23525 KB
+vme gemm16: 0.062 GMAC, 293290 kcycles
+arena peak 15068 KB
+DAV2_RESULT_Q 15876 0x81f10000
+DAV2_RESULT_END
+
+LOG_END
